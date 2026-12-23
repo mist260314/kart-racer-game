@@ -16,11 +16,11 @@ import { ROAD_HALF, DRIFT_TIERS, ITEMS, LAPS, sampleAt, progressOf } from './eng
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
-const HORIZON = 296;
-const FOCAL = 540;
-const CAM_HEIGHT = 7.6;
-const CAM_BACK = 8.5;
-const DRAW_DIST = 205;
+const HORIZON = 308;
+const FOCAL = 615;
+const CAM_HEIGHT = 6.1;
+const CAM_BACK = 7.1;
+const DRAW_DIST = 215;
 
 export function makeParticles() {
   return { list: [], seed: 1234567 };
@@ -46,7 +46,7 @@ function buildProjection(race, player) {
   const track = race.track;
   const camS = player.s - CAM_BACK;
   const camD = player.d * 0.55;
-  const boostZoom = player.boostTime > 0 ? 1.07 : 1;
+  const boostZoom = player.boostTime > 0 ? 1.1 : 1;
   const points = [];
   let theta = 0;
   let offset = 0;
@@ -132,26 +132,97 @@ function drawSky(ctx, race, time) {
       ctx.fill();
     }
   }
-  // Distant kitchen skyline: giant jars, bottles and a menu board.
-  ctx.fillStyle = theme.dark ? 'rgba(30,27,75,0.9)' : 'rgba(146,120,96,0.22)';
-  const base = HORIZON + 26;
-  const silhouettes = [52, 108, 76, 138, 62, 120, 88, 146, 70, 106, 82, 128];
-  silhouettes.forEach((h, i) => {
-    const x = i * 112 - 20;
-    ctx.fillRect(x, base - h, 74, h);
-    ctx.fillRect(x + 18, base - h - 16, 38, 16);
+  // Layered kitchen backdrop (never a generic city): a far shelf of
+  // giant jars, bottles, stacked plates and hanging pans, in front of
+  // diner window frames, with string lights sagging across the top.
+  const base = HORIZON + 30;
+  const far = theme.dark ? 'rgba(49,46,129,0.85)' : 'rgba(180,140,100,0.35)';
+  const near = theme.dark ? 'rgba(30,27,75,0.95)' : 'rgba(146,104,66,0.5)';
+  // Window frames with awning stripes.
+  for (let i = 0; i < 5; i += 1) {
+    const x = i * 268 - 30;
+    ctx.fillStyle = theme.dark ? 'rgba(15,23,42,0.55)' : 'rgba(255,255,255,0.35)';
+    ctx.fillRect(x, base - 196, 210, 196);
+    for (let s = 0; s < 6; s += 1) {
+      ctx.fillStyle = s % 2 ? (theme.dark ? '#155e75' : '#dc2626') : (theme.dark ? '#e879f9' : '#fff7ed');
+      ctx.globalAlpha = theme.dark ? 0.45 : 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x + s * 35, base - 196);
+      ctx.lineTo(x + s * 35 + 35, base - 196);
+      ctx.lineTo(x + s * 35 + 27, base - 164);
+      ctx.lineTo(x + s * 35 + 8, base - 164);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Far shelf: jars and bottles of assorted heights.
+  ctx.fillStyle = far;
+  ctx.fillRect(0, base - 58, VIEW_W, 7);
+  const jarH = [86, 128, 70, 150, 96, 118, 78, 140, 88, 124, 72, 108];
+  jarH.forEach((h, i) => {
+    const x = i * 112 - 24;
+    if (i % 3 === 2) { // bottle with a neck
+      ctx.fillRect(x + 14, base - 58 - h, 44, h);
+      ctx.fillRect(x + 27, base - 58 - h - 30, 18, 30);
+    } else if (i % 3 === 1) { // stacked plates
+      for (let p = 0; p < 5; p += 1) {
+        ctx.beginPath();
+        ctx.ellipse(x + 36, base - 64 - p * 15, 40 - p * 3, 8, 0, 0, 6.29);
+        ctx.fill();
+      }
+    } else { // jar with a lid
+      roundRect(ctx, x, base - 58 - h, 72, h, 10); ctx.fill();
+      ctx.fillRect(x + 10, base - 58 - h - 14, 52, 14);
+    }
   });
+  // Near shelf: hanging pans and ladles on a rail.
+  ctx.strokeStyle = near;
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(0, 150); ctx.lineTo(VIEW_W, 150); ctx.stroke();
+  for (let i = 0; i < 9; i += 1) {
+    const x = 90 + i * 142;
+    if (x > 300 && x < 980) continue; // keep the racing line clear
+    ctx.strokeStyle = near;
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x, 150); ctx.lineTo(x, 186); ctx.stroke();
+    ctx.fillStyle = near;
+    ctx.beginPath(); ctx.arc(x, 222, 37, 0, 6.29); ctx.fill();
+    ctx.fillStyle = theme.dark ? 'rgba(165,243,252,0.25)' : 'rgba(255,255,255,0.45)';
+    ctx.beginPath(); ctx.arc(x - 10, 210, 20, 0, 6.29); ctx.fill();
+  }
+  // String lights sagging across the top of the frame.
+  for (let strand = 0; strand < 2; strand += 1) {
+    const y0 = 26 + strand * 44;
+    ctx.strokeStyle = theme.dark ? 'rgba(165,243,252,0.5)' : 'rgba(120,80,40,0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let x = 0; x <= VIEW_W; x += 32) {
+      const y = y0 + Math.sin((x / VIEW_W) * Math.PI * 3 + strand) * 16 + 16;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    const bulbCols = ['#facc15', '#f472b6', '#22d3ee', '#fb923c', '#a3e635'];
+    for (let i = 0; i < 26; i += 1) {
+      const x = 24 + i * 49;
+      const y = y0 + Math.sin((x / VIEW_W) * Math.PI * 3 + strand) * 16 + 24;
+      ctx.fillStyle = bulbCols[(i + strand * 2) % bulbCols.length];
+      ctx.globalAlpha = theme.dark ? 0.95 : 0.8;
+      ctx.beginPath(); ctx.arc(x, y, theme.dark ? 5.5 : 4.5, 0, 6.29); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Compact menu-board sign, top-left, clear of the HUD.
   ctx.fillStyle = theme.dark ? '#0f172a' : '#fff7ed';
-  roundRect(ctx, 56, 74, 252, 118, 14); ctx.fill();
+  roundRect(ctx, 22, 20, 226, 88, 13); ctx.fill();
   ctx.strokeStyle = theme.dark ? '#22d3ee' : '#dc2626';
   ctx.lineWidth = 5; ctx.stroke();
   ctx.fillStyle = theme.dark ? '#f0abfc' : '#dc2626';
-  ctx.font = '900 40px system-ui, sans-serif';
+  ctx.font = '900 35px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('GRIDDLE GP', 182, 126);
-  ctx.font = '700 21px system-ui, sans-serif';
+  ctx.fillText('GRIDDLE GP', 135, 62);
+  ctx.font = '700 17.5px system-ui, sans-serif';
   ctx.fillStyle = theme.dark ? '#a5f3fc' : '#92400e';
-  ctx.fillText(race.track.def.name.toUpperCase(), 182, 160);
+  ctx.fillText(race.track.def.name.toUpperCase(), 135, 90);
 }
 
 function quad(ctx, x1, y1, x2, y2, x3, y3, x4, y4, color) {
@@ -178,11 +249,41 @@ function drawRoad(ctx, race, proj) {
     const nearHalf = ROAD_HALF * near.scale;
     const farEdge = (ROAD_HALF + 1.15) * far.scale;
     const nearEdge = (ROAD_HALF + 1.15) * near.scale;
+    // Ground texture: countertop tiles / diner checkerboard / freezer
+    // frost slabs marching past on both shoulders, so speed is visible
+    // even where the road runs straight.
+    const tileCols = theme.prop === 'neon'
+      ? ['rgba(34,211,238,0.14)', 'rgba(232,121,249,0.12)']
+      : theme.prop === 'freezer'
+        ? ['rgba(255,255,255,0.55)', 'rgba(125,211,252,0.35)']
+        : ['rgba(220,38,38,0.24)', 'rgba(255,255,255,0.55)'];
+    for (const sideSign of [-1, 1]) {
+      const bands = [[8.6, 14.5], [14.5, 21.5], [21.5, 30]];
+      bands.forEach(([d0, d1], bi) => {
+        if ((band ? 1 : 0) === bi % 2) return;
+        ctx.fillStyle = tileCols[bi % 2];
+        ctx.beginPath();
+        ctx.moveTo(farC + sideSign * d0 * far.scale, far.y);
+        ctx.lineTo(farC + sideSign * d1 * far.scale, far.y);
+        ctx.lineTo(nearC + sideSign * d1 * near.scale, near.y);
+        ctx.lineTo(nearC + sideSign * d0 * near.scale, near.y);
+        ctx.closePath(); ctx.fill();
+      });
+    }
     // Rumble edges, then road surface.
     quad(ctx, farC - farEdge, far.y, farC + farEdge, far.y, nearC + nearEdge, near.y, nearC - nearEdge, near.y,
       band ? theme.edgeA : theme.edgeB);
     quad(ctx, farC - farHalf, far.y, farC + farHalf, far.y, nearC + nearHalf, near.y, nearC - nearHalf, near.y,
       band ? theme.roadA : theme.roadB);
+    // Baked-in tyre marks along the racing line + a bright centre seam.
+    for (const laneD of [-2.3, 2.3]) {
+      const fx = farC + laneD * far.scale;
+      const nx = nearC + laneD * near.scale;
+      const fw = Math.max(1, 0.55 * far.scale);
+      const nw = Math.max(1.6, 0.55 * near.scale);
+      quad(ctx, fx - fw, far.y, fx + fw, far.y, nx + nw, near.y, nx - nw, near.y,
+        'rgba(0,0,0,0.16)');
+    }
     // Lane dashes.
     if (band) {
       for (const laneD of [-ROAD_HALF / 2, ROAD_HALF / 2]) {
@@ -252,30 +353,145 @@ const PROP_WORDS = {
 };
 const PROP_COLORS = ['#dc2626', '#f59e0b', '#0891b2', '#65a30d', '#db2777', '#7c3aed'];
 
+// Roadside diner props, each instantly readable at thumbnail size:
+// ketchup bottle, giant fork, plate stack, menu board, crowd
+// grandstand and checkered flag poles cycle with the theme boxes so
+// both shoulders are always busy.
+function drawDinerProp(ctx, kind, p, w, h, color, idx, time) {
+  const u = p.scale;
+  ctx.textAlign = 'center';
+  if (kind === 1) { // ketchup bottle
+    ctx.fillStyle = '#dc2626';
+    roundRect(ctx, p.x - w * 0.3, p.y - h * 0.72, w * 0.6, h * 0.72, w * 0.16); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(p.x - w * 0.3, p.y - h * 0.72);
+    ctx.lineTo(p.x - w * 0.1, p.y - h * 0.92);
+    ctx.lineTo(p.x + w * 0.1, p.y - h * 0.92);
+    ctx.lineTo(p.x + w * 0.3, p.y - h * 0.72);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(p.x - w * 0.09, p.y - h * 1.04, w * 0.18, h * 0.13);
+    ctx.fillStyle = '#fff7ed';
+    roundRect(ctx, p.x - w * 0.24, p.y - h * 0.56, w * 0.48, h * 0.3, 4); ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.font = `900 ${Math.max(8, w * 0.17)}px system-ui, sans-serif`;
+    ctx.fillText('KETCHUP', p.x, p.y - h * 0.36);
+  } else if (kind === 2) { // giant fork
+    ctx.fillStyle = '#cbd5e1';
+    roundRect(ctx, p.x - w * 0.09, p.y - h * 0.55, w * 0.18, h * 0.55, w * 0.08); ctx.fill();
+    for (let t = 0; t < 4; t += 1) {
+      const x = p.x - w * 0.3 + t * w * 0.2;
+      roundRect(ctx, x - w * 0.055, p.y - h * 1.02, w * 0.11, h * 0.34, w * 0.05); ctx.fill();
+    }
+    ctx.fillRect(p.x - w * 0.34, p.y - h * 0.74, w * 0.68, h * 0.12);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(p.x - w * 0.045, p.y - h * 0.52, w * 0.05, h * 0.48);
+  } else if (kind === 3) { // stack of plates with a cloche on top
+    for (let i = 0; i < 6; i += 1) {
+      const py = p.y - i * h * 0.115;
+      const pw = w * (0.54 - i * 0.028);
+      // Solid plate body with a coloured rim stripe — no hollow rings.
+      ctx.fillStyle = i % 2 ? '#cbd5e1' : '#f8fafc';
+      ctx.fillRect(p.x - pw, py - h * 0.085, pw * 2, h * 0.085);
+      ctx.beginPath();
+      ctx.ellipse(p.x, py, pw, Math.max(2.5, u * 0.26), 0, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillRect(p.x - pw, py - h * 0.085, pw * 2, Math.max(1.6, h * 0.022));
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(p.x, py - h * 0.085, pw, Math.max(2, u * 0.22), 0, 0, 6.29);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath(); ctx.arc(p.x, p.y - h * 0.78, w * 0.34, Math.PI, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(p.x, p.y - h * 0.78 - w * 0.34, Math.max(3, u * 0.28), 0, 6.29); ctx.fill();
+  } else if (kind === 4) { // menu board on legs
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = Math.max(2.5, u * 0.3);
+    ctx.beginPath();
+    ctx.moveTo(p.x - w * 0.34, p.y); ctx.lineTo(p.x - w * 0.2, p.y - h * 0.42);
+    ctx.moveTo(p.x + w * 0.34, p.y); ctx.lineTo(p.x + w * 0.2, p.y - h * 0.42);
+    ctx.stroke();
+    ctx.fillStyle = '#1c1917';
+    roundRect(ctx, p.x - w * 0.52, p.y - h * 1.02, w * 1.04, h * 0.66, 7); ctx.fill();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = Math.max(2, u * 0.18);
+    ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.font = `900 ${Math.max(9, w * 0.24)}px system-ui, sans-serif`;
+    ctx.fillText('MENU', p.x, p.y - h * 0.8);
+    ctx.strokeStyle = 'rgba(254,243,199,0.85)';
+    ctx.lineWidth = Math.max(1.4, u * 0.11);
+    for (let r = 0; r < 3; r += 1) {
+      const y = p.y - h * (0.66 - r * 0.13);
+      ctx.beginPath();
+      ctx.moveTo(p.x - w * 0.38, y);
+      ctx.lineTo(p.x + w * (0.38 - ((idx + r) % 3) * 0.14), y);
+      ctx.stroke();
+    }
+  } else if (kind === 5) { // grandstand: tiered crowd of bobbing heads
+    for (let row = 0; row < 3; row += 1) {
+      const y = p.y - row * h * 0.26;
+      const rw = w * (1.25 - row * 0.14);
+      ctx.fillStyle = row % 2 ? '#475569' : '#64748b';
+      ctx.fillRect(p.x - rw / 2, y - h * 0.2, rw, h * 0.2);
+      for (let i = 0; i < 7; i += 1) {
+        const hx = p.x - rw / 2 + (rw * (i + 0.5)) / 7;
+        const bob = Math.sin(time * 6 + idx * 2 + i * 1.3 + row) * u * 0.16;
+        ctx.fillStyle = PROP_COLORS[(idx + i + row * 3) % PROP_COLORS.length];
+        ctx.beginPath(); ctx.arc(hx, y - h * 0.26 + bob, Math.max(2.6, u * 0.34), 0, 6.29); ctx.fill();
+      }
+    }
+    ctx.fillStyle = color;
+    ctx.font = `900 ${Math.max(8, w * 0.2)}px system-ui, sans-serif`;
+    ctx.fillText('GO! GO!', p.x, p.y - h * 0.92);
+  } else if (kind === 6) { // checkered flag pole, flag snapping
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = Math.max(2.5, u * 0.26);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - h * 1.12); ctx.stroke();
+    const fw = w * 0.95;
+    const fh = h * 0.42;
+    const wave = Math.sin(time * 7 + idx) * u * 0.22;
+    const dir = idx % 2 ? 1 : -1;
+    for (let c = 0; c < 4; c += 1) {
+      for (let r = 0; r < 3; r += 1) {
+        ctx.fillStyle = (c + r) % 2 ? '#111827' : '#fafaf9';
+        const x = p.x + dir * (c * fw) / 4;
+        const y = p.y - h * 1.12 + (r * fh) / 3 + wave * (c / 4);
+        ctx.fillRect(dir > 0 ? x : x - fw / 4, y, fw / 4 + 0.5, fh / 3 + 0.5);
+      }
+    }
+  }
+}
+
 function drawProps(ctx, race, proj, time) {
   const theme = race.track.def.theme;
   const words = PROP_WORDS[theme.prop];
-  const spacing = 33;
+  const spacing = 17;
   const first = Math.floor(proj.camS / spacing) * spacing;
   const items = [];
   for (let s = first; s < proj.camS + DRAW_DIST; s += spacing) {
     const idx = Math.round(s / spacing);
-    const side = idx % 2 === 0 ? -1 : 1;
-    items.push({ s, d: side * (15.5 + ((idx * 7) % 5)), idx });
-    items.push({ s: s + spacing / 2, d: -side * (16.5 + ((idx * 3) % 4)), idx: idx + 40 });
+    items.push({ s, d: -(13.5 + ((idx * 7) % 4)), idx });
+    items.push({ s: s + spacing / 2, d: 13.5 + ((idx * 3) % 4), idx: idx + 40 });
   }
   items.sort((a, b) => b.s - a.s);
   for (const item of items) {
     const rel = item.s - proj.camS;
-    if (rel < 2 || rel > DRAW_DIST) continue;
+    if (rel < 14 || rel > DRAW_DIST) continue;
     const p = projectAt(proj, rel, item.d);
     const w = 4.5 * p.scale;
     const h = 8.4 * p.scale;
     if (w < 4) continue;
     const color = PROP_COLORS[Math.abs(item.idx) % PROP_COLORS.length];
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath(); ctx.ellipse(p.x, p.y, w * 0.62, Math.max(2, p.scale * 0.5), 0, 0, 6.29); ctx.fill();
-    if (theme.prop === 'neon') {
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, w * 0.68, Math.max(2, p.scale * 0.55), 0, 0, 6.29); ctx.fill();
+    const kind = Math.abs(item.idx) % 7;
+    if (kind !== 0) {
+      drawDinerProp(ctx, kind, p, w, h, color, item.idx, time);
+    } else if (theme.prop === 'neon') {
       // Glowing sign board on a pole.
       ctx.fillStyle = '#1f2937';
       ctx.fillRect(p.x - p.scale * 0.22, p.y - h * 0.62, p.scale * 0.44, h * 0.62);
@@ -330,6 +546,50 @@ function drawProps(ctx, race, proj, time) {
       ctx.textAlign = 'center';
       ctx.fillText(words[Math.abs(item.idx) % words.length], p.x, p.y - h * 0.16);
       void time;
+    }
+  }
+}
+
+// Bunting + string lights strung across the road every ~52 units:
+// the frame always has something overhead, and passing under a strand
+// is a free speed cue.
+function drawOverhead(ctx, race, proj, time) {
+  const theme = race.track.def.theme;
+  const spacing = 52;
+  const first = Math.floor(proj.camS / spacing) * spacing;
+  for (let s = first + spacing; s < proj.camS + DRAW_DIST; s += spacing) {
+    const rel = s - proj.camS;
+    if (rel < 15) continue;
+    const left = projectAt(proj, rel, -(ROAD_HALF + 3.4));
+    const right = projectAt(proj, rel, ROAD_HALF + 3.4);
+    const u = left.scale;
+    const topY = left.y - 10.5 * u;
+    ctx.strokeStyle = theme.dark ? 'rgba(165,243,252,0.65)' : 'rgba(120,80,40,0.6)';
+    ctx.lineWidth = Math.max(1.4, u * 0.1);
+    ctx.beginPath();
+    for (let i = 0; i <= 16; i += 1) {
+      const f = i / 16;
+      const x = left.x + (right.x - left.x) * f;
+      const y = topY + Math.sin(f * Math.PI) * 1.7 * u;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    const cols = ['#dc2626', '#f59e0b', '#22d3ee', '#e879f9', '#65a30d', '#facc15'];
+    for (let i = 1; i < 12; i += 1) {
+      const f = i / 12;
+      const x = left.x + (right.x - left.x) * f;
+      const y = topY + Math.sin(f * Math.PI) * 1.7 * u;
+      if (i % 2 === 0) { // pennant flag
+        ctx.fillStyle = cols[(i + Math.round(s / spacing)) % cols.length];
+        ctx.beginPath();
+        ctx.moveTo(x - 0.55 * u, y);
+        ctx.lineTo(x + 0.55 * u, y);
+        ctx.lineTo(x + Math.sin(time * 6 + i) * 0.14 * u, y + 1.25 * u);
+        ctx.closePath(); ctx.fill();
+      } else { // glowing bulb
+        ctx.fillStyle = theme.dark ? '#fde68a' : cols[i % cols.length];
+        ctx.beginPath(); ctx.arc(x, y + 0.42 * u, Math.max(2, 0.3 * u), 0, 6.29); ctx.fill();
+      }
     }
   }
 }
@@ -494,16 +754,16 @@ export function drawKart(ctx, kart, x, y, w, time) {
   // Boost flames.
   if (kart.boostTime > 0) {
     for (const side of [-1, 1]) {
-      const flick = 0.75 + Math.sin(time * 40 + side) * 0.3;
-      const grad = ctx.createLinearGradient(0, 0, 0, h * 1.15 * flick);
+      const flick = 0.85 + Math.sin(time * 40 + side) * 0.35;
+      const grad = ctx.createLinearGradient(0, 0, 0, h * 1.55 * flick);
       grad.addColorStop(0, '#fef08a');
       grad.addColorStop(0.45, '#f97316');
       grad.addColorStop(1, 'rgba(220,38,38,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(side * w * 0.22 - w * 0.09, h * 0.02);
-      ctx.lineTo(side * w * 0.22 + w * 0.09, h * 0.02);
-      ctx.lineTo(side * w * 0.22, h * 1.15 * flick);
+      ctx.moveTo(side * w * 0.22 - w * 0.12, h * 0.02);
+      ctx.lineTo(side * w * 0.22 + w * 0.12, h * 0.02);
+      ctx.lineTo(side * w * 0.22, h * 1.55 * flick);
       ctx.closePath(); ctx.fill();
     }
   }
@@ -538,7 +798,54 @@ export function drawKart(ctx, kart, x, y, w, time) {
   roundRect(ctx, -w * 0.46, -h * 0.78, w * 0.92, h * 0.13, w * 0.04); ctx.fill();
   ctx.fillRect(-w * 0.36, -h * 0.68, w * 0.07, h * 0.2);
   ctx.fillRect(w * 0.29, -h * 0.68, w * 0.07, h * 0.2);
+  // Glowing tail lights, chrome exhausts and a number plate so the
+  // rear of the kart reads as a vehicle, not a blob, at any size.
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = kart.boostTime > 0 ? '#fef08a' : '#ef4444';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = w * 0.09;
+    roundRect(ctx, side * w * 0.4 - w * 0.09, -h * 0.34, w * 0.18, h * 0.12, w * 0.04); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath(); ctx.ellipse(side * w * 0.22, h * 0.01, w * 0.075, h * 0.07, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath(); ctx.ellipse(side * w * 0.22, h * 0.01, w * 0.045, h * 0.042, 0, 0, 6.29); ctx.fill();
+  }
+  ctx.fillStyle = '#f8fafc';
+  roundRect(ctx, -w * 0.14, -h * 0.36, w * 0.28, h * 0.2, w * 0.03); ctx.fill();
+  ctx.fillStyle = '#111827';
+  ctx.font = `900 ${w * 0.17}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(String((kart.slot ?? 0) + 1), 0, -h * 0.36 + h * 0.165);
+  // Fluttering scarf behind the food driver.
+  ctx.strokeStyle = kart.def.trim;
+  ctx.lineWidth = w * 0.07;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.16, -h * 0.98);
+  ctx.quadraticCurveTo(
+    w * 0.42, -h * 0.92 + Math.sin(time * 13 + kart.slot) * w * 0.05,
+    w * 0.58, -h * 0.78 + Math.sin(time * 17 + kart.slot * 2) * w * 0.07,
+  );
+  ctx.stroke();
+  ctx.lineCap = 'butt';
   drawFoodTop(ctx, kart.def.food, w, kart.steerVis, time, kart.slot * 1.7);
+  // Slipstream wind shell: streaks wrapping the kart while the pocket
+  // charges, flashing gold when it bursts into boost.
+  if ((kart.slipCharge || 0) > 0.04 || (kart.slipFlash || 0) > 0) {
+    const charge = kart.slipFlash > 0 ? 1 : kart.slipCharge;
+    ctx.strokeStyle = kart.slipFlash > 0
+      ? 'rgba(250,204,21,0.5)' : `rgba(165,243,252,${0.22 + charge * 0.4})`;
+    ctx.lineWidth = Math.max(1.6, w * 0.026);
+    for (let i = 0; i < 4; i += 1) {
+      const yy = -h * (0.15 + i * 0.24);
+      const sway = Math.sin(time * 18 + i * 1.7) * w * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-w * (0.62 + charge * 0.25), yy + sway);
+      ctx.quadraticCurveTo(0, yy - h * 0.16, w * (0.62 + charge * 0.25), yy - sway);
+      ctx.stroke();
+    }
+  }
   // Butter shield bubble.
   if (kart.shieldTime > 0) {
     ctx.strokeStyle = 'rgba(253,224,71,0.9)';
@@ -642,17 +949,20 @@ function drawObjects(ctx, race, proj, time) {
       ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.arc(p.x, p.y - size * 1.05, size * 0.85, time * 5, time * 5 + 4.4); ctx.stroke();
     } else if (item.kind === 'kart') {
-      const w = Math.max(16, 4.35 * p.scale);
+      const w = Math.max(18, 4.75 * p.scale);
       drawKart(ctx, item.kart, p.x, p.y, w, time);
-      if (!item.kart.isPlayer && p.scale > 10.5) {
-        ctx.fillStyle = 'rgba(17,24,39,0.72)';
+      if (!item.kart.isPlayer && item.rel > 3 && p.scale > 7.2) {
         const label = `${item.kart.position} · ${item.kart.def.name}`;
-        ctx.font = `700 ${Math.max(10, p.scale * 0.72)}px system-ui, sans-serif`;
-        const tw = ctx.measureText(label).width + 14;
-        roundRect(ctx, p.x - tw / 2, p.y - w * 1.28, tw, Math.max(15, p.scale * 1.05), 7); ctx.fill();
+        ctx.font = `800 ${Math.min(21, Math.max(12, p.scale * 0.8))}px system-ui, sans-serif`;
+        const tw = ctx.measureText(label).width + 18;
+        const lh = Math.min(28, Math.max(19, p.scale * 1.18));
+        ctx.fillStyle = 'rgba(17,24,39,0.78)';
+        roundRect(ctx, p.x - tw / 2, p.y - w * 1.34, tw, lh, 8); ctx.fill();
+        ctx.strokeStyle = item.kart.def.body;
+        ctx.lineWidth = 2.2; ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
-        ctx.fillText(label, p.x, p.y - w * 1.28 + Math.max(12, p.scale * 0.78));
+        ctx.fillText(label, p.x, p.y - w * 1.34 + lh * 0.74);
       }
     }
   }
@@ -664,19 +974,31 @@ function drawObjects(ctx, race, proj, time) {
 export function spawnParticles(particles, race, proj, dt) {
   const player = race.karts[0];
   const p = projectAt(proj, CAM_BACK, player.d);
-  const w = 4.35 * p.scale;
+  const w = 4.75 * p.scale;
   if (player.drifting && player.driftTier >= 0) {
     const tier = Math.max(1, player.driftTier);
-    const count = Math.round(dt * 140 * tier);
+    const count = Math.round(dt * 210 * tier);
     for (let i = 0; i < count; i += 1) {
       const side = rand(particles) < 0.5 ? -1 : 1;
       particles.list.push({
         x: p.x + side * w * 0.42, y: p.y - w * 0.05,
-        vx: side * (60 + rand(particles) * 190) - player.driftDir * 90,
-        vy: -(40 + rand(particles) * 150),
-        life: 0.42 + rand(particles) * 0.3, maxLife: 0.72,
-        size: 2.1 + rand(particles) * 3.6 * tier,
+        vx: side * (70 + rand(particles) * 240) - player.driftDir * 110,
+        vy: -(50 + rand(particles) * 190),
+        life: 0.42 + rand(particles) * 0.34, maxLife: 0.76,
+        size: 2.6 + rand(particles) * 4.6 * tier,
         color: DRIFT_TIERS[tier].color, gravity: 520,
+      });
+    }
+    // Tyre smoke billowing off both rear wheels.
+    for (let i = 0; i < Math.round(dt * 55); i += 1) {
+      const side = rand(particles) < 0.5 ? -1 : 1;
+      particles.list.push({
+        x: p.x + side * w * 0.46, y: p.y - w * 0.02,
+        vx: side * (26 + rand(particles) * 70) - player.driftDir * 60,
+        vy: 40 + rand(particles) * 90,
+        life: 0.55 + rand(particles) * 0.4, maxLife: 0.95,
+        size: 7 + rand(particles) * 13,
+        color: 'rgba(226,232,240,0.55)', gravity: -70,
       });
     }
   }
@@ -733,10 +1055,10 @@ export function formatTime(seconds) {
 
 function drawMinimap(ctx, race) {
   const track = race.track;
-  const boxX = 26;
-  const boxY = VIEW_H - 196;
-  const boxW = 196;
-  const boxH = 168;
+  const boxX = 20;
+  const boxY = VIEW_H - 152;
+  const boxW = 152;
+  const boxH = 132;
   ctx.fillStyle = 'rgba(17,24,39,0.62)';
   roundRect(ctx, boxX, boxY, boxW, boxH, 16); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
@@ -853,28 +1175,39 @@ function drawItemIcon(ctx, id, x, y, size) {
 function drawHud(ctx, race, time) {
   const player = race.karts[0];
   ctx.textBaseline = 'alphabetic';
-  // Top-left: position + lap + clock.
-  ctx.fillStyle = 'rgba(17,24,39,0.68)';
-  roundRect(ctx, 24, 212, 238, 118, 18); ctx.fill();
+  // Top-left: position + lap + clock (compact, corners only).
+  ctx.fillStyle = 'rgba(17,24,39,0.66)';
+  roundRect(ctx, 20, 122, 196, 96, 16); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.4)';
   ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left';
   ctx.fillStyle = '#facc15';
-  ctx.font = '900 58px system-ui, sans-serif';
-  ctx.fillText(ordinal(player.position), 44, 274);
+  ctx.font = '900 47px system-ui, sans-serif';
+  ctx.fillText(ordinal(player.position), 38, 172);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 30px system-ui, sans-serif';
-  ctx.fillText('/ 6', 150, 274);
-  ctx.font = '900 27px system-ui, sans-serif';
-  ctx.fillText(`LAP ${Math.min(player.lap, LAPS)}/${LAPS}`, 44, 312);
-  ctx.font = '700 21px system-ui, sans-serif';
+  ctx.font = '800 24px system-ui, sans-serif';
+  ctx.fillText('/ 6', 126, 172);
+  ctx.font = '900 22px system-ui, sans-serif';
+  ctx.fillText(`LAP ${Math.min(player.lap, LAPS)}/${LAPS}`, 38, 204);
+  ctx.font = '700 18px system-ui, sans-serif';
   ctx.fillStyle = '#a5f3fc';
-  ctx.fillText(formatTime(race.time), 158, 312);
+  ctx.fillText(formatTime(race.time), 138, 204);
+  // Grand Prix cup strip under the position box.
+  if (race.cup) {
+    ctx.fillStyle = 'rgba(120,53,15,0.82)';
+    roundRect(ctx, 20, 226, 196, 34, 12); ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '900 17px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🏆 CUP RACE ${race.cup.raceIndex + 1}/3 · ${race.cup.points[player.def.id] || 0} PTS`, 118, 249);
+  }
 
   // Top-right: item box.
-  const boxX = VIEW_W - 236;
-  ctx.fillStyle = 'rgba(17,24,39,0.68)';
-  roundRect(ctx, boxX, 24, 212, 118, 18); ctx.fill();
+  const boxX = VIEW_W - 196;
+  ctx.fillStyle = 'rgba(17,24,39,0.66)';
+  roundRect(ctx, boxX, 20, 176, 100, 16); ctx.fill();
   ctx.strokeStyle = player.item ? '#f59e0b' : 'rgba(255,255,255,0.4)';
   ctx.lineWidth = player.item ? 4 : 2; ctx.stroke();
   ctx.textAlign = 'center';
@@ -882,56 +1215,91 @@ function drawHud(ctx, race, time) {
     const def = ITEMS.find((i) => i.id === player.item);
     const pulse = 1 + Math.sin(time * 6) * 0.06;
     ctx.fillStyle = 'rgba(253,224,71,0.28)';
-    ctx.beginPath(); ctx.arc(boxX + 106, 62, 36, 0, 6.29); ctx.fill();
-    drawItemIcon(ctx, def.id, boxX + 106, 62, 58 * pulse);
+    ctx.beginPath(); ctx.arc(boxX + 88, 52, 30, 0, 6.29); ctx.fill();
+    drawItemIcon(ctx, def.id, boxX + 88, 52, 50 * pulse);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 20px system-ui, sans-serif';
-    ctx.fillText(def.name.toUpperCase(), boxX + 106, 122);
+    ctx.font = '900 17px system-ui, sans-serif';
+    ctx.fillText(def.name.toUpperCase(), boxX + 88, 100);
     ctx.fillStyle = '#fde68a';
-    ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillText('E / CLICK', boxX + 106, 140);
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText('E / CLICK', boxX + 88, 115);
   } else {
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.font = '900 44px system-ui, sans-serif';
-    ctx.fillText('?', boxX + 106, 84);
-    ctx.font = '800 17px system-ui, sans-serif';
-    ctx.fillText('ITEM BOX', boxX + 106, 118);
+    ctx.font = '900 38px system-ui, sans-serif';
+    ctx.fillText('?', boxX + 88, 68);
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.fillText('ITEM BOX', boxX + 88, 98);
   }
 
   // Bottom-right: speed + drift/boost meter.
-  const sx = VIEW_W - 292;
-  const sy = VIEW_H - 150;
-  ctx.fillStyle = 'rgba(17,24,39,0.68)';
-  roundRect(ctx, sx, sy, 268, 126, 18); ctx.fill();
+  const sx = VIEW_W - 252;
+  const sy = VIEW_H - 128;
+  ctx.fillStyle = 'rgba(17,24,39,0.66)';
+  roundRect(ctx, sx, sy, 232, 108, 16); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.4)';
   ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 54px system-ui, sans-serif';
-  ctx.fillText(String(Math.round(player.speed * 3.4)), sx + 196, sy + 62);
-  ctx.font = '800 20px system-ui, sans-serif';
+  ctx.font = '900 46px system-ui, sans-serif';
+  ctx.fillText(String(Math.round(player.speed * 3.4)), sx + 168, sy + 54);
+  ctx.font = '800 18px system-ui, sans-serif';
   ctx.fillStyle = '#a5f3fc';
-  ctx.fillText('km/h', sx + 252, sy + 62);
+  ctx.fillText('km/h', sx + 218, sy + 54);
   // Drift charge segments Cyan -> Amber -> Magenta.
-  const segW = 76;
+  const segW = 64;
   for (let tier = 1; tier <= 3; tier += 1) {
-    const x = sx + 16 + (tier - 1) * (segW + 6);
+    const x = sx + 14 + (tier - 1) * (segW + 6);
     const prev = DRIFT_TIERS[tier - 1].charge;
     const need = DRIFT_TIERS[tier].charge;
     const fill = player.drifting
       ? Math.max(0, Math.min(1, (player.driftCharge - prev) / (need - prev)))
       : (player.boostTime > 0 ? 1 : 0);
     ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    roundRect(ctx, x, sy + 82, segW, 17, 8); ctx.fill();
+    roundRect(ctx, x, sy + 68, segW, 15, 7); ctx.fill();
     if (fill > 0) {
       ctx.fillStyle = DRIFT_TIERS[tier].color;
-      roundRect(ctx, x, sy + 82, segW * fill, 17, 8); ctx.fill();
+      roundRect(ctx, x, sy + 68, segW * fill, 15, 7); ctx.fill();
     }
   }
   ctx.textAlign = 'left';
   ctx.fillStyle = player.drifting ? DRIFT_TIERS[Math.max(1, player.driftTier)].color : '#e5e7eb';
-  ctx.font = '900 16px system-ui, sans-serif';
-  ctx.fillText(player.drifting ? `DRIFT ${['', 'CYAN', 'AMBER', 'MAGENTA!'][Math.max(1, player.driftTier)]}` : 'HOLD SPACE TO DRIFT', sx + 16, sy + 118);
+  ctx.font = '900 15px system-ui, sans-serif';
+  ctx.fillText(player.drifting ? `DRIFT ${['', 'CYAN', 'AMBER', 'MAGENTA!'][Math.max(1, player.driftTier)]}` : 'HOLD SPACE TO DRIFT', sx + 14, sy + 100);
+
+  // Centre-top status pill: slipstream charge and drift combo, the
+  // two new systems, readable at a glance without blocking the road.
+  const pills = [];
+  if ((player.slipCharge || 0) > 0.03 || (player.slipFlash || 0) > 0) {
+    pills.push({
+      label: player.slipFlash > 0 ? '💨 SLIPSTREAM BOOST!' : '💨 SLIPSTREAM…',
+      frac: player.slipFlash > 0 ? 1 : player.slipCharge,
+      color: '#22d3ee',
+    });
+  }
+  if ((player.combo || 0) >= 2 && player.comboTimer > 0) {
+    pills.push({
+      label: `🔥 DRIFT COMBO ×${player.combo}`,
+      frac: Math.max(0, Math.min(1, player.comboTimer / 6.5)),
+      color: '#e879f9',
+    });
+  }
+  pills.forEach((pill, i) => {
+    const pw = 300;
+    const px = VIEW_W / 2 - pw / 2;
+    const py = 24 + i * 52;
+    ctx.fillStyle = 'rgba(17,24,39,0.78)';
+    roundRect(ctx, px, py, pw, 44, 22); ctx.fill();
+    ctx.strokeStyle = pill.color;
+    ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    roundRect(ctx, px + 12, py + 31, pw - 24, 7, 3); ctx.fill();
+    ctx.fillStyle = pill.color;
+    roundRect(ctx, px + 12, py + 31, (pw - 24) * pill.frac, 7, 3); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 20px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(pill.label, VIEW_W / 2, py + 25);
+  });
 
   drawMinimap(ctx, race);
 
@@ -975,15 +1343,16 @@ export function drawRace(ctx, race, particles, dt, time) {
   drawSky(ctx, race, time);
   drawRoad(ctx, race, proj);
   drawProps(ctx, race, proj, time);
+  drawOverhead(ctx, race, proj, time);
   drawArch(ctx, race, proj);
   drawObjects(ctx, race, proj, time);
   spawnParticles(particles, race, proj, dt);
   drawParticles(ctx, particles, dt);
-  // Speed lines while boosting.
-  if (player.boostTime > 0) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 16; i += 1) {
+  // Speed lines while boosting, drifting hard, or slipstreaming.
+  if (player.boostTime > 0 || (player.drifting && player.driftTier >= 2) || (player.slipFlash || 0) > 0) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 3.5;
+    for (let i = 0; i < 22; i += 1) {
       const a = (i / 16) * Math.PI * 2 + time * 2.2;
       const r1 = 300 + ((i * 67) % 130);
       const r2 = r1 + 66;
