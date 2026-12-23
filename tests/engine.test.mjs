@@ -5,6 +5,7 @@ import {
   TRACKS, ITEMS, ACHIEVEMENTS, RACER_DEFS, DRIFT_TIERS, LAPS,
   getTrack, sampleAt, createRace, stepRace, stepKart, aiInput,
   driftTierFor, rubberBandFactor, useItem, autopilot, progressOf,
+  createCup, recordCupRace, cupStandings, CUP_POINTS,
 } from '../game/src/engine.js';
 
 test('three distinct tracks with closed, finite splines', () => {
@@ -22,11 +23,11 @@ test('three distinct tracks with closed, finite splines', () => {
   }
 });
 
-test('six food racers, five original items, six achievements', () => {
+test('six food racers, five original items, nine achievements', () => {
   assert.equal(RACER_DEFS.length, 6);
   assert.equal(new Set(RACER_DEFS.map((r) => r.food)).size, 6);
   assert.deepEqual(ITEMS.map((i) => i.id), ['jet', 'syrup', 'pepper', 'pop', 'shield']);
-  assert.equal(ACHIEVEMENTS.length, 6);
+  assert.equal(ACHIEVEMENTS.length, 9);
 });
 
 test('drift tiers escalate cyan, amber, magenta with growing boosts', () => {
@@ -167,6 +168,76 @@ test('autopilot finishes a full 3-lap race on every track', () => {
     assert.ok(result.raceTime > 35 && result.raceTime < 150, `${def.id} time ${result.raceTime}`);
     assert.ok(result.sawPickup, `${def.id}: autopilot picked up an item`);
   }
+});
+
+test('slipstream pocket charges behind a rival and bursts into boost', () => {
+  const race = createRace('countertop', 'classic', 31);
+  race.phase = 'racing';
+  const player = race.karts[0];
+  const rival = race.karts[1];
+  player.lap = 1; player.s = 200; player.d = 0; player.speed = 42;
+  rival.lap = 1; rival.s = 210; rival.d = 0.4; rival.speed = 42;
+  for (const kart of race.karts.slice(2)) { kart.s = 60; kart.speed = 30; }
+  const dt = 1 / 30;
+  let fired = false;
+  for (let i = 0; i < 30 * 3 && !fired; i += 1) {
+    // Hold station in the pocket: same speed, same lane.
+    rival.s = player.s + 10;
+    rival.d = player.d + 0.4;
+    rival.speed = player.speed;
+    const events = stepRace(race, { steer: 0, throttle: true, brake: false, drift: false, item: false }, dt);
+    if (events.some((e) => e.type === 'slipstream' && e.isPlayer)) fired = true;
+  }
+  assert.ok(fired, 'slipstream boost fired');
+  assert.ok(player.boostTime > 0, 'boost active after the burst');
+  assert.equal(race.stats.slipstreams, 1);
+});
+
+test('drift combo stacks inside the window and expires outside it', () => {
+  const race = createRace('countertop', 'classic', 37);
+  race.phase = 'racing';
+  const player = race.karts[0];
+  player.s = 100; player.d = 0; player.speed = 42;
+  const dt = 1 / 30;
+  const driftOnce = () => {
+    for (let i = 0; i < 40; i += 1) {
+      stepKart(race, player, { steer: 1, throttle: true, brake: false, drift: true, item: false }, dt);
+      player.d = Math.max(-5, Math.min(5, player.d));
+      player.speed = Math.max(player.speed, 40);
+    }
+    stepKart(race, player, { steer: 0, throttle: true, brake: false, drift: false, item: false }, dt);
+  };
+  driftOnce();
+  assert.equal(player.combo, 1);
+  const firstBoost = player.boostPower;
+  driftOnce();
+  assert.equal(player.combo, 2, 'second release inside window stacks');
+  assert.ok(player.boostPower >= firstBoost, 'combo boost is at least as strong');
+  driftOnce();
+  assert.equal(player.combo, 3);
+  assert.ok(race.achievements.includes('combo-3'));
+  for (let i = 0; i < 30 * 8; i += 1) {
+    stepKart(race, player, { steer: 0, throttle: true, brake: false, drift: false, item: false }, dt);
+  }
+  assert.equal(player.combo, 0, 'combo expires after the window');
+});
+
+test('grand prix cup awards points and crowns a champion', () => {
+  const cup = createCup();
+  const order = RACER_DEFS.map((d) => d.id);
+  const mkResults = (ids) => ids.map((id, i) => ({ id, position: i + 1 }));
+  recordCupRace(cup, mkResults(order));
+  assert.equal(cup.points[order[0]], CUP_POINTS[0]);
+  assert.equal(cup.champion, null);
+  recordCupRace(cup, mkResults([...order].reverse()));
+  recordCupRace(cup, mkResults(order));
+  assert.equal(cup.raceIndex, 3);
+  assert.ok(cup.champion, 'champion crowned after race 3');
+  const standings = cupStandings(cup);
+  assert.equal(standings[0].id, cup.champion);
+  assert.ok(standings[0].points >= standings[1].points);
+  const total = standings.reduce((sum, r) => sum + r.points, 0);
+  assert.equal(total, 3 * CUP_POINTS.reduce((a, b) => a + b, 0));
 });
 
 test('positions are a permutation of 1..6 throughout a race', () => {
