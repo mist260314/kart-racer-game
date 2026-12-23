@@ -35,6 +35,12 @@ band switches off and a win at the checkered arch is earned.
 - **Grand Prix cup** — all three tracks back to back from the menu,
   10-8-6-4-2-1 points per race, live cup strip in the HUD, standings
   after every race and a crowned champion at the end.
+- **Golden Tickets → FEAST MODE** — four gold tickets per track sit
+  off the racing line under a light beam. Detour to grab one and
+  4.5s of rainbow-trailed top speed fires: spin-out immunity, a
+  contact shove that barges rivals wide, gold halo and confetti.
+  AI rivals hunt the same tickets, and each ticket respawns slowly,
+  so the detour is a real route decision.
 - **Five original items** from glowing pickup cubes: Hot Sauce Jet,
   Syrup Spill (spin-out puddle), Homing Pepper (lock-on reticle),
   Toaster Pop (shockwave) and Butter Shield — weighted by position,
@@ -50,7 +56,7 @@ band switches off and a win at the checkered arch is earned.
   jars and hanging pans.
 - Grid start under the arch, 3-2-1-**SIZZLE!** countdown, compact
   corner HUD (position, LAP n/3, item box, speed, drift meter, cup
-  points), live minimap, nine achievements, persistent best times,
+  points), live minimap, ten achievements, persistent best times,
   three difficulties and
   fully synthesised WebAudio: engine putter, drift sizzle, item pops,
   the diner bell. No assets, no network — `game/index.html` plus four
