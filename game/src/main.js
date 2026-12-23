@@ -161,6 +161,7 @@ function handleEvents(events) {
     }
     if (ev.type === 'drift-boost') sound.boost(ev.tier);
     if (ev.type === 'slipstream') sound.boost(2);
+    if (ev.type === 'feast') { sound.boost(3); burstConfetti(particles); }
     if (ev.type === 'pad') sound.pad();
     if (ev.type === 'spin') sound.spin();
     if (ev.type === 'lap') {
@@ -315,7 +316,7 @@ function drawMenu(time) {
   ctx.fillStyle = '#78350f';
   ctx.font = '700 17px system-ui, sans-serif';
   ctx.font = '700 15.5px system-ui, sans-serif';
-  ctx.fillText('WASD drive · SPACE drift (cyan → amber → magenta) · E item · R reset · M mute · ←/→ track', VIEW_W / 2, 684);
+  ctx.fillText('WASD drive · SPACE drift (cyan → amber → magenta) · E item · 🎟 Golden Ticket = FEAST MODE · R reset', VIEW_W / 2, 684);
   if (ui.achievements.length) {
     ctx.textAlign = 'left';
     ctx.font = '800 16px system-ui, sans-serif';
@@ -424,8 +425,8 @@ function stageShot(name) {
   race.countdown = 0;
   if (name === 'hero') {
     // Mid-bend on the Countertop: road swinging right, rivals close
-    // enough to read, slipstream pocket charging behind the taco,
-    // drift combo x3, item-cube row and a bacon pad up the road.
+    // enough to read, FEAST MODE rainbow trail lit, drift combo x3,
+    // item-cube row, a Golden Ticket and a bacon pad up the road.
     race.time = 47.3;
     race.cup = { raceIndex: 1, points: { butter: 8 }, results: [], champion: null };
     player.lap = 2;
@@ -438,7 +439,7 @@ function stageShot(name) {
     player.driftTier = 3;
     player.combo = 3;
     player.comboTimer = 5.2;
-    player.slipCharge = 0.72;
+    player.feastTime = 3.4;
     player.item = 'pepper';
     const ahead = [[8, -1.2, 0], [18, 2.6, 0], [29, -3.1, 0.9], [-17, 3.4, 0], [-30, -3.4, 0]];
     rivals.forEach((kart, i) => {
@@ -462,6 +463,9 @@ function stageShot(name) {
     });
     race.pads[0].s = (player.s + 24) % L;
     race.pads[0].d = -1;
+    race.tickets[0].s = (player.s + 46) % L;
+    race.tickets[0].d = 4.6;
+    race.tickets[0].active = true;
   } else if (name === 'neon') {
     // Hairpin approach under the neon: amber drift, combo x2,
     // homing pepper in flight, rivals stacked through the bend.
@@ -499,6 +503,9 @@ function stageShot(name) {
     });
     race.pads[0].s = (player.s + 24) % L;
     race.pads[0].d = 2.4;
+    race.tickets[0].s = (player.s + 31) % L;
+    race.tickets[0].d = -4.2;
+    race.tickets[0].active = true;
   } else if (name === 'freezer') {
     race.time = 96.4;
     race.cup = { raceIndex: 2, points: { butter: 16 }, results: [], champion: null };
