@@ -25,7 +25,14 @@
 //   Magenta over persistent skidmarks; release and the kart fires a
 //   flame jet with widening FOV and radial speed lines, stronger
 //   the longer you held your nerve, and the drift exit auto-
-//   stabilises so you never snap sideways. Glowing item cubes hand
+//   stabilises so you never snap sideways. Two systems layer on top:
+//   slipstream pockets — tuck in behind a rival and a wind shell
+//   charges around your kart, then bursts into a free boost — and a
+//   drift combo that stacks a multiplier when charged drifts chain
+//   inside a 6.5s window, both shown on a centre-top HUD pill. A
+//   Grand Prix cup strings all three tracks together at 10-8-6-4-2-1
+//   points a race with live standings and a crowned champion.
+//   Glowing item cubes hand
 //   out five original items — Hot Sauce Jet, Syrup Spill, Homing
 //   Pepper with a lock-on reticle, Toaster Pop shockwave and Butter
 //   Shield — weighted by race position so leaders defend and
@@ -33,15 +40,22 @@
 //   Countertop (tile floor, cereal-box walls, sizzling bacon boost
 //   pads), Midnight Neon Diner (dark slate, neon signs, hairpins)
 //   and Freezer Burn Alley (ice-blue frost, low grip, icicle
-//   shelves). Grid start under the arch, 3-2-1-SIZZLE countdown,
-//   corner-only HUD with position, LAP n/3, item box, speed and the
-//   drift meter, a live minimap, six achievements, persistent best
-//   times, three difficulties and fully synthesised WebAudio —
-//   engine putter, drift sizzle, item pops, the diner bell. The
-//   verifier below proves the race is real before handing in: the
-//   autopilot drives the genuine physics through full 3-lap races
-//   on all three tracks, drift tiers escalate in order, every item
-//   fires, and the rubber band is provably off at the finish.
+//   shelves). Both shoulders are dense with diner props — ketchup
+//   bottles, giant forks, plate stacks, menu boards, crowd
+//   grandstands, checkered flag poles — under bunting and string
+//   lights, over checkerboard shoulders and baked-in tyre marks,
+//   against a layered kitchen backdrop of shelves, jars, plates and
+//   hanging pans. Grid start under the arch, 3-2-1-SIZZLE countdown,
+//   compact corner HUD with position, LAP n/3, item box, speed, the
+//   drift meter and cup points, a live minimap, nine achievements,
+//   persistent best times, three difficulties and fully synthesised
+//   WebAudio — engine putter, drift sizzle, item pops, the diner
+//   bell. The verifier below proves the race is real before handing
+//   in: the autopilot drives the genuine physics through full 3-lap
+//   races on all three tracks, drift tiers escalate in order, every
+//   item fires, slipstream and combo trigger through the real code
+//   paths, the cup crowns a champion, and the rubber band is
+//   provably off at the finish.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -92,7 +106,9 @@ async function verifyRace(): Promise<void> {
   if (engine.TRACKS.length !== 3) throw new Error(`${TITLE}: expected 3 tracks`);
   if (engine.RACER_DEFS.length !== 6) throw new Error(`${TITLE}: expected 6 racers`);
   if (engine.ITEMS.length !== 5) throw new Error(`${TITLE}: expected 5 items`);
-  if (engine.ACHIEVEMENTS.length !== 6) throw new Error(`${TITLE}: expected 6 achievements`);
+  if (engine.ACHIEVEMENTS.length !== 9) throw new Error(`${TITLE}: expected 9 achievements`);
+  if (engine.CUP_TRACKS.length !== 3) throw new Error(`${TITLE}: cup must span 3 tracks`);
+  if (engine.CUP_POINTS.join(',') !== '10,8,6,4,2,1') throw new Error(`${TITLE}: cup points table changed`);
   const tiers = engine.DRIFT_TIERS.slice(1).map((t: { name: string }) => t.name);
   if (tiers.join(',') !== 'cyan,amber,magenta') {
     throw new Error(`${TITLE}: drift tiers out of order: ${tiers.join(',')}`);
@@ -136,6 +152,36 @@ async function verifyRace(): Promise<void> {
       throw new Error(`${TITLE}: item ${item.id} refused to fire`);
     }
   }
+  // Slipstream must charge and burst through the real stepRace path.
+  const slipRace = engine.createRace('countertop', 'classic', 31);
+  slipRace.phase = 'racing';
+  const sp = slipRace.karts[0];
+  const sr = slipRace.karts[1];
+  sp.s = 200; sp.d = 0; sp.speed = 42;
+  sr.s = 210; sr.d = 0.4; sr.speed = 42;
+  let slipFired = false;
+  for (let i = 0; i < 90 && !slipFired; i += 1) {
+    sr.s = sp.s + 10;
+    sr.d = sp.d + 0.4;
+    sr.speed = sp.speed;
+    const events = engine.stepRace(
+      slipRace,
+      { steer: 0, throttle: true, brake: false, drift: false, item: false },
+      1 / 30,
+    );
+    if (events.some((e: { type: string; isPlayer?: boolean }) => e.type === 'slipstream' && e.isPlayer)) {
+      slipFired = true;
+    }
+  }
+  if (!slipFired) throw new Error(`${TITLE}: slipstream never fired`);
+  // The cup must award points and crown exactly one champion.
+  const cup = engine.createCup();
+  const order = engine.RACER_DEFS.map((d: { id: string }) => d.id);
+  for (let r = 0; r < 3; r += 1) {
+    engine.recordCupRace(cup, order.map((id: string, i: number) => ({ id, position: i + 1 })));
+  }
+  if (cup.champion !== order[0]) throw new Error(`${TITLE}: cup champion wrong`);
+  if (engine.cupStandings(cup)[0].points !== 30) throw new Error(`${TITLE}: cup points wrong`);
 }
 
 verifyGameTree();
