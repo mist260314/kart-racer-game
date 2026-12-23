@@ -18,6 +18,12 @@
 //     stabilises so the kart never snaps sideways.
 //   * Five original items from glowing pickup cubes: Hot Sauce Jet,
 //     Syrup Spill, Homing Pepper, Toaster Pop, Butter Shield.
+//   * Golden Tickets: four per track, off the racing line. Grabbing one
+//     fires FEAST MODE — 4.5s of rainbow-trailed top speed, spin-out
+//     immunity and a contact shove that barges rivals wide. The ticket
+//     respawns slowly, so taking the detour is a real route decision.
+//   * Kart-to-kart contact: soft body-checks trade lateral space and a
+//     little speed, so the pack feels physical instead of ghostly.
 //   * Five AI rivals with curvature braking, hazard dodging and gentle
 //     rubber-banding that switches OFF for the final 20% of lap 3, so
 //     a win at the arch is earned, not gifted.
@@ -64,6 +70,7 @@ export const ACHIEVEMENTS = [
   { id: 'slipstream', name: 'Tailwind Tasting', blurb: 'Trigger a slipstream boost behind a rival' },
   { id: 'combo-3', name: 'Triple Sizzle', blurb: 'Chain three drift boosts into a combo' },
   { id: 'cup-champion', name: 'Grand Prix Champion', blurb: 'Win the 3-track Grand Prix cup' },
+  { id: 'feast', name: 'Golden Ticket', blurb: 'Grab a Golden Ticket and trigger FEAST MODE' },
 ];
 
 // Grand Prix cup: the three tracks back to back, points per finishing
@@ -101,6 +108,15 @@ export function cupStandings(cup) {
 // combo window of the previous one stacks a multiplier on the boost.
 export const SLIPSTREAM = { minGap: 3.5, maxGap: 19, lane: 2.3, chargeTime: 1.15, boostTime: 1.0, boostPower: 17 };
 export const COMBO_WINDOW = 6.5;
+
+// FEAST MODE: the Golden Ticket payoff. Faster than any single boost,
+// immune to spin-outs, and contact shoves rivals aside — but the
+// tickets sit off-line, so you pay track position to reach one.
+export const FEAST = { duration: 4.5, power: 21, respawn: 22 };
+export const TICKET_SPOTS = [
+  { frac: 0.22, d: -4.6 }, { frac: 0.46, d: 4.6 },
+  { frac: 0.7, d: -4.6 }, { frac: 0.92, d: 4.6 },
+];
 
 // ---------------------------------------------------------------- tracks
 // Control points are (x, z) on the kitchen floor. Each track is a closed
@@ -294,7 +310,7 @@ function makeKart(def, slot, isPlayer) {
     boostTime: 0, boostPower: 0,
     slipCharge: 0, slipTarget: null, slipFlash: 0,
     combo: 0, comboTimer: 0, bestCombo: 0,
-    spinTime: 0, shieldTime: 0, popTime: 0,
+    spinTime: 0, shieldTime: 0, popTime: 0, feastTime: 0,
     item: null, itemCooldown: 0,
     offTrack: false, offTimer: 0, cleanLap: true,
     finished: false, finishTime: null, position: slot + 1,
@@ -323,13 +339,16 @@ export function createRace(trackId = 'countertop', difficulty = 'classic', seed 
     }
   }
   const pads = track.def.boostPads.map((frac) => ({ s: frac * track.length, d: 0, width: 5.4 }));
+  const tickets = TICKET_SPOTS.map((spot, i) => ({
+    s: spot.frac * track.length, d: spot.d, active: true, respawn: 0, spin: i * 1.7,
+  }));
   return {
-    track, trackId, difficulty, rng, karts, pickups, pads,
+    track, trackId, difficulty, rng, karts, pickups, pads, tickets,
     hazards: [], projectiles: [],
     phase: 'countdown', countdown: 3.6, time: 0,
     message: '', messageTime: 0,
     achievements: [], cup: null,
-    stats: { magentaBoosts: 0, pepperHits: 0, itemsUsed: 0, slipstreams: 0, bestCombo: 0 },
+    stats: { magentaBoosts: 0, pepperHits: 0, itemsUsed: 0, slipstreams: 0, bestCombo: 0, feasts: 0 },
     results: null,
   };
 }
@@ -371,6 +390,11 @@ function award(race, id) {
 }
 
 function spinOut(race, kart, cause) {
+  if (kart.feastTime > 0) {
+    // FEAST MODE shrugs spin-outs off without spending anything.
+    kart.events.push({ type: 'feast-block', cause });
+    return false;
+  }
   if (kart.shieldTime > 0) {
     kart.shieldTime = 0;
     kart.events.push({ type: 'shield-block', cause });
@@ -448,6 +472,7 @@ export function stepKart(race, kart, input, dt) {
   kart.events.length = 0;
   if (kart.itemCooldown > 0) kart.itemCooldown -= dt;
   if (kart.shieldTime > 0) kart.shieldTime -= dt;
+  if (kart.feastTime > 0) kart.feastTime -= dt;
   if (kart.popTime > 0) kart.popTime -= dt;
   if (kart.slipFlash > 0) kart.slipFlash -= dt;
   if (kart.comboTimer > 0) {
@@ -509,12 +534,13 @@ export function stepKart(race, kart, input, dt) {
   let top = BASE_TOP_SPEED * (kart.isPlayer ? 1 : kart.def.skill * DIFFICULTIES[race.difficulty].aiSpeed);
   if (!kart.isPlayer) top *= rubberBandFactor(race, kart);
   if (boosting) top += kart.boostPower;
-  if (kart.offTrack) top = Math.min(top, 19);
+  if (kart.feastTime > 0) top += FEAST.power;
+  if (kart.offTrack) top = Math.min(top, kart.feastTime > 0 ? 34 : 19);
   if (kart.spinTime > 0) {
     kart.spinTime -= dt;
     top = 4;
   }
-  const accel = boosting ? 34 : 21;
+  const accel = kart.feastTime > 0 ? 42 : boosting ? 34 : 21;
   if (input.throttle && kart.spinTime <= 0) {
     kart.speed += accel * dt * Math.max(0.12, 1 - kart.speed / (top * 1.35));
   } else if (input.brake) {
@@ -609,6 +635,27 @@ export function stepKart(race, kart, input, dt) {
     }
   }
 
+  // --- Golden Tickets --------------------------------------------------
+  for (const ticket of race.tickets) {
+    if (!ticket.active) continue;
+    let ds = kart.s - ticket.s;
+    if (ds > track.length / 2) ds -= track.length;
+    if (ds < -track.length / 2) ds += track.length;
+    if (Math.abs(ds) < 3 && Math.abs(kart.d - ticket.d) < 2.4 && kart.spinTime <= 0) {
+      ticket.active = false;
+      ticket.respawn = FEAST.respawn;
+      kart.feastTime = FEAST.duration;
+      kart.events.push({ type: 'feast' });
+      if (kart.isPlayer) {
+        race.stats.feasts += 1;
+        award(race, 'feast');
+        race.message = '🎟 FEAST MODE!';
+        race.messageTime = 2.2;
+      }
+      break;
+    }
+  }
+
   // --- syrup hazards ---------------------------------------------------
   for (const hazard of race.hazards) {
     if (hazard.owner === kart.def.id && hazard.life > 13.2) continue;
@@ -637,6 +684,16 @@ export function aiInput(race, kart, dt) {
     if (ds < -track.length / 2) ds += track.length;
     if (ds > 0 && ds < 26 && Math.abs(hazard.d - kart.d) < 3) {
       targetD = hazard.d + (kart.d >= hazard.d ? 4.4 : -4.4);
+    }
+  }
+  // Rivals hunt Golden Tickets too: a ticket in reach bends the lane
+  // choice toward it, so FEAST MODE is contested, not a player secret.
+  if (kart.feastTime <= 0) {
+    for (const ticket of race.tickets) {
+      if (!ticket.active) continue;
+      let ds = ticket.s - kart.s;
+      if (ds < -track.length / 2) ds += track.length;
+      if (ds > 4 && ds < 42) targetD = ticket.d;
     }
   }
   targetD = Math.max(-ROAD_HALF + 1.2, Math.min(ROAD_HALF - 1.2, targetD));
@@ -719,11 +776,17 @@ export function stepRace(race, playerInput, dt) {
       const b = race.karts[j];
       const ds = progressOf(race, a) - progressOf(race, b);
       if (Math.abs(ds) < 3.4 && Math.abs(a.d - b.d) < 2.3) {
+        // A FEAST MODE kart barges: the rival takes the whole shove
+        // plus a speed tax, the feaster barely notices the contact.
+        const feastA = a.feastTime > 0 && b.feastTime <= 0;
+        const feastB = b.feastTime > 0 && a.feastTime <= 0;
         const push = (a.d >= b.d ? 1 : -1) * 2.4 * dt * 8;
-        a.d += push;
-        b.d -= push;
+        a.d += feastB ? push * 3.2 : feastA ? push * 0.25 : push;
+        b.d -= feastA ? push * 3.2 : feastB ? push * 0.25 : push;
         const slower = a.speed < b.speed ? a : b;
         slower.speed *= 0.995;
+        if (feastA) { b.speed *= 0.985; b.events.push({ type: 'feast-shove' }); }
+        if (feastB) { a.speed *= 0.985; a.events.push({ type: 'feast-shove' }); }
         if (a.shieldTime > 0 && b.spinTime <= 0) spinOut(race, b, 'shield');
         if (b.shieldTime > 0 && a.spinTime <= 0) spinOut(race, a, 'shield');
       }
@@ -755,6 +818,13 @@ export function stepRace(race, playerInput, dt) {
     if (!pickup.active) {
       pickup.respawn -= dt;
       if (pickup.respawn <= 0) pickup.active = true;
+    }
+  }
+  for (const ticket of race.tickets) {
+    ticket.spin += dt * 3.1;
+    if (!ticket.active) {
+      ticket.respawn -= dt;
+      if (ticket.respawn <= 0) ticket.active = true;
     }
   }
 
