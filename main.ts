@@ -31,8 +31,11 @@
 //   drift combo that stacks a multiplier when charged drifts chain
 //   inside a 6.5s window, both shown on a centre-top HUD pill. A
 //   Grand Prix cup strings all three tracks together at 10-8-6-4-2-1
-//   points a race with live standings and a crowned champion.
-//   Glowing item cubes hand
+//   points a race with live standings and a crowned champion. Four
+//   Golden Tickets sit off the racing line on every track: detour to
+//   grab one and FEAST MODE fires — 4.5s of rainbow-trailed top
+//   speed, spin-out immunity and a contact shove that barges rivals
+//   wide, with AI rivals hunting the same tickets. Glowing item cubes hand
 //   out five original items — Hot Sauce Jet, Syrup Spill, Homing
 //   Pepper with a lock-on reticle, Toaster Pop shockwave and Butter
 //   Shield — weighted by race position so leaders defend and
@@ -47,14 +50,15 @@
 //   against a layered kitchen backdrop of shelves, jars, plates and
 //   hanging pans. Grid start under the arch, 3-2-1-SIZZLE countdown,
 //   compact corner HUD with position, LAP n/3, item box, speed, the
-//   drift meter and cup points, a live minimap, nine achievements,
+//   drift meter and cup points, a live minimap, ten achievements,
 //   persistent best times, three difficulties and fully synthesised
 //   WebAudio — engine putter, drift sizzle, item pops, the diner
 //   bell. The verifier below proves the race is real before handing
 //   in: the autopilot drives the genuine physics through full 3-lap
 //   races on all three tracks, drift tiers escalate in order, every
-//   item fires, slipstream and combo trigger through the real code
-//   paths, the cup crowns a champion, and the rubber band is
+//   item fires, slipstream, combo and Golden Ticket FEAST MODE
+//   trigger through the real code paths, the cup crowns a champion,
+//   and the rubber band is
 //   provably off at the finish.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -106,7 +110,8 @@ async function verifyRace(): Promise<void> {
   if (engine.TRACKS.length !== 3) throw new Error(`${TITLE}: expected 3 tracks`);
   if (engine.RACER_DEFS.length !== 6) throw new Error(`${TITLE}: expected 6 racers`);
   if (engine.ITEMS.length !== 5) throw new Error(`${TITLE}: expected 5 items`);
-  if (engine.ACHIEVEMENTS.length !== 9) throw new Error(`${TITLE}: expected 9 achievements`);
+  if (engine.ACHIEVEMENTS.length !== 10) throw new Error(`${TITLE}: expected 10 achievements`);
+  if (engine.TICKET_SPOTS.length !== 4) throw new Error(`${TITLE}: expected 4 golden tickets per track`);
   if (engine.CUP_TRACKS.length !== 3) throw new Error(`${TITLE}: cup must span 3 tracks`);
   if (engine.CUP_POINTS.join(',') !== '10,8,6,4,2,1') throw new Error(`${TITLE}: cup points table changed`);
   const tiers = engine.DRIFT_TIERS.slice(1).map((t: { name: string }) => t.name);
@@ -174,6 +179,18 @@ async function verifyRace(): Promise<void> {
     }
   }
   if (!slipFired) throw new Error(`${TITLE}: slipstream never fired`);
+  // A Golden Ticket must fire FEAST MODE through the real stepKart
+  // path, and syrup must not spin the feasting kart.
+  const feastRace = engine.createRace('neon', 'classic', 37);
+  feastRace.phase = 'racing';
+  const fp = feastRace.karts[0];
+  const ticket = feastRace.tickets[0];
+  fp.s = ticket.s; fp.d = ticket.d; fp.speed = 40;
+  engine.stepKart(feastRace, fp, { steer: 0, throttle: true, brake: false, drift: false, item: false }, 1 / 30);
+  if (!(fp.feastTime > 4)) throw new Error(`${TITLE}: golden ticket did not fire FEAST MODE`);
+  feastRace.hazards.push({ s: fp.s, d: fp.d, lap: fp.lap, life: 12, owner: 'taco' });
+  engine.stepKart(feastRace, fp, { steer: 0, throttle: true, brake: false, drift: false, item: false }, 1 / 30);
+  if (fp.spinTime !== 0) throw new Error(`${TITLE}: syrup spun a feasting kart`);
   // The cup must award points and crown exactly one champion.
   const cup = engine.createCup();
   const order = engine.RACER_DEFS.map((d: { id: string }) => d.id);
