@@ -902,6 +902,52 @@ function drawItemCube(ctx, pickup, p, time) {
   ctx.textBaseline = 'alphabetic';
 }
 
+// Golden Ticket: a spinning gold pass with a star, halo and light
+// beam so the detour reads from half a straight away.
+function drawTicket(ctx, ticket, p, time) {
+  const size = Math.max(11, 2.1 * p.scale);
+  const bob = Math.sin(time * 3 + ticket.spin) * size * 0.14;
+  const y = p.y - size * 1.25 + bob;
+  // Light beam down to the road.
+  const beam = ctx.createLinearGradient(0, y, 0, p.y);
+  beam.addColorStop(0, 'rgba(250,204,21,0.5)');
+  beam.addColorStop(1, 'rgba(250,204,21,0)');
+  ctx.fillStyle = beam;
+  ctx.fillRect(p.x - size * 0.32, y, size * 0.64, p.y - y);
+  ctx.save();
+  ctx.translate(p.x, y);
+  ctx.rotate(Math.sin(time * 2.2 + ticket.spin) * 0.16);
+  ctx.shadowColor = '#facc15';
+  ctx.shadowBlur = Math.min(42, size * 0.9);
+  const squish = Math.abs(Math.cos(ticket.spin)) * 0.5 + 0.5;
+  ctx.scale(squish, 1);
+  const grad = ctx.createLinearGradient(-size, -size * 0.6, size, size * 0.6);
+  grad.addColorStop(0, '#fef08a');
+  grad.addColorStop(0.5, '#facc15');
+  grad.addColorStop(1, '#d97706');
+  ctx.fillStyle = grad;
+  roundRect(ctx, -size * 0.95, -size * 0.58, size * 1.9, size * 1.16, size * 0.2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#fff7ed';
+  ctx.lineWidth = Math.max(1.8, size * 0.07);
+  ctx.stroke();
+  // Perforation + star.
+  ctx.strokeStyle = 'rgba(146,64,14,0.65)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(size * 0.45, -size * 0.58);
+  ctx.lineTo(size * 0.45, size * 0.58);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#92400e';
+  ctx.font = `900 ${size * 0.85}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', -size * 0.22, size * 0.04);
+  ctx.restore();
+  ctx.textBaseline = 'alphabetic';
+}
+
 function drawObjects(ctx, race, proj, time) {
   const player = race.karts[0];
   const camProgress = progressOf(race, player) - CAM_BACK;
@@ -910,6 +956,11 @@ function drawObjects(ctx, race, proj, time) {
     if (!pickup.active) continue;
     const rel = relDist(race, proj.camS, pickup.s);
     if (rel > 1 && rel < DRAW_DIST) drawables.push({ rel, kind: 'pickup', pickup, d: pickup.d });
+  }
+  for (const ticket of race.tickets || []) {
+    if (!ticket.active) continue;
+    const rel = relDist(race, proj.camS, ticket.s);
+    if (rel > 1 && rel < DRAW_DIST) drawables.push({ rel, kind: 'ticket', ticket, d: ticket.d });
   }
   for (const hazard of race.hazards) {
     const rel = relDist(race, proj.camS, hazard.s);
@@ -924,10 +975,26 @@ function drawObjects(ctx, race, proj, time) {
     if (rel > -2 && rel < DRAW_DIST) drawables.push({ rel, kind: 'kart', kart, d: kart.d });
   }
   drawables.sort((a, b) => b.rel - a.rel);
+  // Nameplate declutter, nearest rival first: a label is only drawn
+  // if it clears every nearer label already accepted.
+  const labelOk = new Set();
+  const accepted = [];
+  for (const item of [...drawables].sort((a, b) => a.rel - b.rel)) {
+    if (item.kind !== 'kart' || item.kart.isPlayer || item.rel <= 3 || item.rel >= 72) continue;
+    const p = projectAt(proj, Math.max(0.5, item.rel), item.d);
+    if (p.scale <= 7.2) continue;
+    const w = Math.max(18, 4.75 * p.scale);
+    const box = { x: p.x - 95, y: p.y - w * 1.34, w: 190, h: 30 };
+    if (accepted.some((b) => Math.abs(b.x - box.x) < (b.w + box.w) / 2 && Math.abs(b.y - box.y) < 30)) continue;
+    accepted.push(box);
+    labelOk.add(item.kart);
+  }
   for (const item of drawables) {
     const p = projectAt(proj, Math.max(0.5, item.rel), item.d);
     if (item.kind === 'pickup') {
       drawItemCube(ctx, item.pickup, p, time);
+    } else if (item.kind === 'ticket') {
+      drawTicket(ctx, item.ticket, p, time);
     } else if (item.kind === 'syrup') {
       const w = 3.6 * p.scale;
       ctx.fillStyle = 'rgba(180,83,9,0.88)';
@@ -950,8 +1017,22 @@ function drawObjects(ctx, race, proj, time) {
       ctx.beginPath(); ctx.arc(p.x, p.y - size * 1.05, size * 0.85, time * 5, time * 5 + 4.4); ctx.stroke();
     } else if (item.kind === 'kart') {
       const w = Math.max(18, 4.75 * p.scale);
+      // FEAST MODE halo: pulsing gold ring + rainbow underglow.
+      if (item.kart.feastTime > 0) {
+        const pulse = 1 + Math.sin(time * 9) * 0.08;
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = Math.max(3, w * 0.045);
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 26;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y - w * 0.42, w * 0.72 * pulse, w * 0.52 * pulse, 0, 0, 6.29);
+        ctx.stroke();
+        ctx.restore();
+      }
       drawKart(ctx, item.kart, p.x, p.y, w, time);
-      if (!item.kart.isPlayer && item.rel > 3 && p.scale > 7.2) {
+      if (labelOk.has(item.kart)) {
         const label = `${item.kart.position} · ${item.kart.def.name}`;
         ctx.font = `800 ${Math.min(21, Math.max(12, p.scale * 0.8))}px system-ui, sans-serif`;
         const tw = ctx.measureText(label).width + 18;
@@ -999,6 +1080,20 @@ export function spawnParticles(particles, race, proj, dt) {
         life: 0.55 + rand(particles) * 0.4, maxLife: 0.95,
         size: 7 + rand(particles) * 13,
         color: 'rgba(226,232,240,0.55)', gravity: -70,
+      });
+    }
+  }
+  if (player.feastTime > 0) {
+    // Rainbow feast trail streaming off both rear wheels.
+    const rainbow = ['#ef4444', '#f59e0b', '#facc15', '#65a30d', '#22d3ee', '#e879f9'];
+    for (let i = 0; i < Math.round(dt * 160); i += 1) {
+      const side = rand(particles) < 0.5 ? -1 : 1;
+      particles.list.push({
+        x: p.x + side * w * 0.4, y: p.y - w * 0.04,
+        vx: side * (30 + rand(particles) * 90), vy: 150 + rand(particles) * 220,
+        life: 0.5 + rand(particles) * 0.35, maxLife: 0.85,
+        size: 4 + rand(particles) * 8,
+        color: rainbow[Math.floor(rand(particles) * rainbow.length)], gravity: -40,
       });
     }
   }
@@ -1269,6 +1364,13 @@ function drawHud(ctx, race, time) {
   // Centre-top status pill: slipstream charge and drift combo, the
   // two new systems, readable at a glance without blocking the road.
   const pills = [];
+  if (player.feastTime > 0) {
+    pills.push({
+      label: '🎟 FEAST MODE!',
+      frac: Math.max(0, Math.min(1, player.feastTime / 4.5)),
+      color: '#facc15',
+    });
+  }
   if ((player.slipCharge || 0) > 0.03 || (player.slipFlash || 0) > 0) {
     pills.push({
       label: player.slipFlash > 0 ? '💨 SLIPSTREAM BOOST!' : '💨 SLIPSTREAM…',
@@ -1349,7 +1451,7 @@ export function drawRace(ctx, race, particles, dt, time) {
   spawnParticles(particles, race, proj, dt);
   drawParticles(ctx, particles, dt);
   // Speed lines while boosting, drifting hard, or slipstreaming.
-  if (player.boostTime > 0 || (player.drifting && player.driftTier >= 2) || (player.slipFlash || 0) > 0) {
+  if (player.feastTime > 0 || player.boostTime > 0 || (player.drifting && player.driftTier >= 2) || (player.slipFlash || 0) > 0) {
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.lineWidth = 3.5;
     for (let i = 0; i < 22; i += 1) {
