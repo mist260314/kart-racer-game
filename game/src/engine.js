@@ -61,7 +61,46 @@ export const ACHIEVEMENTS = [
   { id: 'clean-lap', name: 'Clean Plate', blurb: 'Finish a lap without leaving the road' },
   { id: 'comeback', name: 'Second Helping', blurb: 'Go from 6th to 1st in one race' },
   { id: 'all-tracks', name: 'Full Menu', blurb: 'Finish a race on all 3 tracks' },
+  { id: 'slipstream', name: 'Tailwind Tasting', blurb: 'Trigger a slipstream boost behind a rival' },
+  { id: 'combo-3', name: 'Triple Sizzle', blurb: 'Chain three drift boosts into a combo' },
+  { id: 'cup-champion', name: 'Grand Prix Champion', blurb: 'Win the 3-track Grand Prix cup' },
 ];
+
+// Grand Prix cup: the three tracks back to back, points per finishing
+// position, champion is whoever tops the table after Freezer Burn.
+export const CUP_TRACKS = ['countertop', 'neon', 'freezer'];
+export const CUP_POINTS = [10, 8, 6, 4, 2, 1];
+
+export function createCup() {
+  const points = {};
+  for (const def of RACER_DEFS) points[def.id] = 0;
+  return { raceIndex: 0, points, results: [], champion: null };
+}
+
+export function recordCupRace(cup, results) {
+  for (const row of results) {
+    cup.points[row.id] = (cup.points[row.id] || 0) + (CUP_POINTS[row.position - 1] || 0);
+  }
+  cup.results.push(results.map((r) => ({ id: r.id, position: r.position })));
+  cup.raceIndex += 1;
+  if (cup.raceIndex >= CUP_TRACKS.length) {
+    cup.champion = cupStandings(cup)[0].id;
+  }
+  return cup;
+}
+
+export function cupStandings(cup) {
+  return RACER_DEFS
+    .map((def) => ({ id: def.id, name: def.name, points: cup.points[def.id] || 0 }))
+    .sort((a, b) => b.points - a.points);
+}
+
+// Slipstream: sit in the pocket behind a rival (4–19 units back,
+// roughly the same lane) and the charge bar fills; full charge fires
+// a free boost. Drift combo: releasing a charged drift within the
+// combo window of the previous one stacks a multiplier on the boost.
+export const SLIPSTREAM = { minGap: 3.5, maxGap: 19, lane: 2.3, chargeTime: 1.15, boostTime: 1.0, boostPower: 17 };
+export const COMBO_WINDOW = 6.5;
 
 // ---------------------------------------------------------------- tracks
 // Control points are (x, z) on the kitchen floor. Each track is a closed
@@ -253,6 +292,8 @@ function makeKart(def, slot, isPlayer) {
     speed: 0, steerVis: 0, yaw: 0,
     drifting: false, driftDir: 0, driftCharge: 0, driftTier: 0,
     boostTime: 0, boostPower: 0,
+    slipCharge: 0, slipTarget: null, slipFlash: 0,
+    combo: 0, comboTimer: 0, bestCombo: 0,
     spinTime: 0, shieldTime: 0, popTime: 0,
     item: null, itemCooldown: 0,
     offTrack: false, offTimer: 0, cleanLap: true,
@@ -287,7 +328,8 @@ export function createRace(trackId = 'countertop', difficulty = 'classic', seed 
     hazards: [], projectiles: [],
     phase: 'countdown', countdown: 3.6, time: 0,
     message: '', messageTime: 0,
-    achievements: [], stats: { magentaBoosts: 0, pepperHits: 0, itemsUsed: 0 },
+    achievements: [], cup: null,
+    stats: { magentaBoosts: 0, pepperHits: 0, itemsUsed: 0, slipstreams: 0, bestCombo: 0 },
     results: null,
   };
 }
@@ -407,6 +449,11 @@ export function stepKart(race, kart, input, dt) {
   if (kart.itemCooldown > 0) kart.itemCooldown -= dt;
   if (kart.shieldTime > 0) kart.shieldTime -= dt;
   if (kart.popTime > 0) kart.popTime -= dt;
+  if (kart.slipFlash > 0) kart.slipFlash -= dt;
+  if (kart.comboTimer > 0) {
+    kart.comboTimer -= dt;
+    if (kart.comboTimer <= 0) kart.combo = 0;
+  }
   if (input.item) useItem(race, kart);
 
   const here = sampleAt(track, kart.s);
@@ -425,12 +472,21 @@ export function stepKart(race, kart, input, dt) {
       // Release: cash the charge in for a boost, auto-stabilise yaw.
       const tier = driftTierFor(kart.driftCharge);
       if (tier > 0) {
-        kart.boostTime = Math.max(kart.boostTime, DRIFT_TIERS[tier].boostTime);
-        kart.boostPower = Math.max(kart.boostPower, DRIFT_TIERS[tier].boostPower);
-        kart.events.push({ type: 'drift-boost', tier });
-        if (kart.isPlayer && tier === 3) {
-          race.stats.magentaBoosts += 1;
-          award(race, 'magenta');
+        // Combo chain: a charged release inside the window stacks.
+        kart.combo = kart.comboTimer > 0 ? kart.combo + 1 : 1;
+        kart.comboTimer = COMBO_WINDOW;
+        kart.bestCombo = Math.max(kart.bestCombo, kart.combo);
+        const mult = 1 + Math.min(kart.combo - 1, 4) * 0.22;
+        kart.boostTime = Math.max(kart.boostTime, DRIFT_TIERS[tier].boostTime * mult);
+        kart.boostPower = Math.max(kart.boostPower, DRIFT_TIERS[tier].boostPower * mult);
+        kart.events.push({ type: 'drift-boost', tier, combo: kart.combo });
+        if (kart.isPlayer) {
+          race.stats.bestCombo = Math.max(race.stats.bestCombo, kart.combo);
+          if (tier === 3) {
+            race.stats.magentaBoosts += 1;
+            award(race, 'magenta');
+          }
+          if (kart.combo >= 3) award(race, 'combo-3');
         }
       }
       kart.drifting = false;
@@ -613,6 +669,42 @@ export function stepRace(race, playerInput, dt) {
   if (race.phase !== 'racing') return events;
   race.time += dt;
   if (race.messageTime > 0) race.messageTime -= dt;
+
+  // Slipstream pockets: charge while tucked behind a rival, then the
+  // pocket bursts into a free boost — the catch-up tool that rewards
+  // following closely instead of hanging back.
+  for (const kart of race.karts) {
+    let pocket = null;
+    if (kart.speed > 24 && kart.spinTime <= 0 && !kart.finished) {
+      for (const other of race.karts) {
+        if (other === kart) continue;
+        const gap = progressOf(race, other) - progressOf(race, kart);
+        if (gap >= SLIPSTREAM.minGap && gap <= SLIPSTREAM.maxGap
+          && Math.abs(other.d - kart.d) < SLIPSTREAM.lane) {
+          pocket = other;
+          break;
+        }
+      }
+    }
+    kart.slipTarget = pocket;
+    if (pocket) {
+      kart.slipCharge += dt / SLIPSTREAM.chargeTime;
+      if (kart.slipCharge >= 1) {
+        kart.slipCharge = 0;
+        kart.slipFlash = 0.9;
+        kart.boostTime = Math.max(kart.boostTime, SLIPSTREAM.boostTime);
+        kart.boostPower = Math.max(kart.boostPower, SLIPSTREAM.boostPower);
+        kart.events.push({ type: 'slipstream', isPlayer: kart.isPlayer, kart: kart.def.id });
+        events.push({ type: 'slipstream', isPlayer: kart.isPlayer, kart: kart.def.id });
+        if (kart.isPlayer) {
+          race.stats.slipstreams += 1;
+          award(race, 'slipstream');
+        }
+      }
+    } else {
+      kart.slipCharge = Math.max(0, kart.slipCharge - dt * 1.6);
+    }
+  }
 
   for (const kart of race.karts) {
     const input = kart.isPlayer ? playerInput : aiInput(race, kart, dt);
