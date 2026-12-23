@@ -23,11 +23,11 @@ test('three distinct tracks with closed, finite splines', () => {
   }
 });
 
-test('six food racers, five original items, nine achievements', () => {
+test('six food racers, five original items, ten achievements', () => {
   assert.equal(RACER_DEFS.length, 6);
   assert.equal(new Set(RACER_DEFS.map((r) => r.food)).size, 6);
   assert.deepEqual(ITEMS.map((i) => i.id), ['jet', 'syrup', 'pepper', 'pop', 'shield']);
-  assert.equal(ACHIEVEMENTS.length, 9);
+  assert.equal(ACHIEVEMENTS.length, 10);
 });
 
 test('drift tiers escalate cyan, amber, magenta with growing boosts', () => {
@@ -238,6 +238,30 @@ test('grand prix cup awards points and crowns a champion', () => {
   assert.ok(standings[0].points >= standings[1].points);
   const total = standings.reduce((sum, r) => sum + r.points, 0);
   assert.equal(total, 3 * CUP_POINTS.reduce((a, b) => a + b, 0));
+});
+
+test('golden ticket fires FEAST MODE: speed, immunity, ticket respawns', () => {
+  const race = createRace('countertop', 'classic', 31);
+  race.phase = 'racing';
+  assert.equal(race.tickets.length, 4);
+  const player = race.karts[0];
+  const ticket = race.tickets[0];
+  player.s = ticket.s;
+  player.d = ticket.d;
+  player.speed = 40;
+  stepKart(race, player, { steer: 0, throttle: true, brake: false, drift: false, item: false }, 1 / 30);
+  assert.ok(player.feastTime > 4, 'feast active after grabbing ticket');
+  assert.equal(ticket.active, false);
+  assert.equal(race.stats.feasts, 1);
+  assert.ok(race.achievements.includes('feast'));
+  // Syrup cannot spin a feasting kart.
+  race.hazards.push({ s: player.s, d: player.d, lap: player.lap, life: 12, owner: 'taco' });
+  stepKart(race, player, { steer: 0, throttle: true, brake: false, drift: false, item: false }, 1 / 30);
+  assert.equal(player.spinTime, 0, 'feast shrugs off syrup');
+  // Ticket respawns after its cooldown.
+  ticket.respawn = 0.01;
+  stepRace(race, { steer: 0, throttle: true, brake: false, drift: false, item: false }, 1 / 30);
+  assert.equal(ticket.active, true, 'ticket respawned');
 });
 
 test('positions are a permutation of 1..6 throughout a race', () => {
