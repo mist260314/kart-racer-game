@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRIDDLE GP — toy food kart racing</title>
+<meta name="description" content="GRIDDLE GP: butter-pat, taco, espresso-cup, pancake, bacon and donut karts race oversized diner tracks. 3-tier drift boost, 5 original items, 5 AI rivals, 3 tracks.">
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #1c1917;
+    display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  #wrap { width: min(100vw, calc(100vh * 16 / 9)); }
+  canvas {
+    display: block; width: 100%; height: auto;
+    border-radius: 10px;
+    box-shadow: 0 24px 70px rgba(0,0,0,0.55);
+    background: #7dd3fc;
+    touch-action: manipulation;
+  }
+  #hint {
+    color: #d6d3d1; text-align: center; font-size: 14px;
+    padding: 10px 12px 2px; letter-spacing: 0.02em;
+  }
+  #hint b { color: #facc15; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720" aria-label="GRIDDLE GP kart racing game"></canvas>
+  <div id="hint"><b>WASD / arrows</b> drive &nbsp;·&nbsp; <b>SPACE</b> drift — cyan → amber → magenta &nbsp;·&nbsp; <b>E / click</b> item &nbsp;·&nbsp; <b>R</b> reset &nbsp;·&nbsp; <b>M</b> mute</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
