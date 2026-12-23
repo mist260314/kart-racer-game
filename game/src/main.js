@@ -6,6 +6,7 @@
 import {
   TRACKS, DIFFICULTIES, ACHIEVEMENTS, RACER_DEFS, ITEMS,
   createRace, stepRace, aiInput, updatePositions, progressOf,
+  createCup, recordCupRace, cupStandings, CUP_TRACKS,
 } from './engine.js';
 import { VIEW_W, VIEW_H, drawRace, drawKart, makeParticles, burstConfetti, formatTime } from './render.js';
 import { SoundBank } from './sound.js';
@@ -43,6 +44,7 @@ const ui = {
   best: store.get('best', {}),
   finishedTracks: store.get('finishedTracks', []),
   newAchievements: [],
+  cup: null, // Grand Prix cup state while a 3-track cup is running
 };
 
 const keys = new Set();
@@ -56,7 +58,7 @@ addEventListener('keydown', (ev) => {
   if (key === 'e') itemQueued = true;
   if (key === 'm') sound.toggleMute();
   if (ui.screen === 'menu') menuKey(key);
-  else if (ui.screen === 'results' && (key === 'enter' || key === ' ')) toMenu();
+  else if (ui.screen === 'results' && (key === 'enter' || key === ' ')) advanceFromResults();
   else if (ui.screen === 'racing' && key === 'escape') toMenu();
   else if (ui.screen === 'racing' && key === 'r') resetPlayer();
 });
@@ -65,7 +67,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   sound.ensure();
   if (ui.screen === 'racing') itemQueued = true;
   else if (ui.screen === 'menu') menuClick(ev);
-  else if (ui.screen === 'results') toMenu();
+  else if (ui.screen === 'results') advanceFromResults();
 });
 
 function menuKey(key) {
@@ -92,17 +94,35 @@ function menuClick(ev) {
   }
 }
 
-function startRace(trackId, difficulty, seed = (Date.now() % 100000) + 17) {
+function startRace(trackId, difficulty, seed = (Date.now() % 100000) + 17, cup = null) {
   ui.race = createRace(trackId, difficulty, seed);
+  ui.race.cup = cup;
   ui.screen = 'racing';
   ui.lastCountdownBeep = 99;
   ui.newAchievements = [];
   particles.list.length = 0;
 }
 
+// Grand Prix: all three tracks back to back, 10-8-6-4-2-1 points per
+// race, champion crowned on the final results screen.
+function startCup() {
+  ui.cup = createCup();
+  startRace(CUP_TRACKS[0], ui.difficulty, (Date.now() % 100000) + 17, ui.cup);
+}
+
 function toMenu() {
   ui.screen = 'menu';
   ui.race = null;
+  ui.cup = null;
+}
+
+// Results-screen advance: next cup race, or back to the menu.
+function advanceFromResults() {
+  if (ui.cup && ui.cup.raceIndex < CUP_TRACKS.length) {
+    startRace(CUP_TRACKS[ui.cup.raceIndex], ui.difficulty, (Date.now() % 100000) + 31, ui.cup);
+  } else {
+    toMenu();
+  }
 }
 
 function resetPlayer() {
@@ -140,6 +160,7 @@ function handleEvents(events) {
       if (ev.item === 'pop') sound.pop();
     }
     if (ev.type === 'drift-boost') sound.boost(ev.tier);
+    if (ev.type === 'slipstream') sound.boost(2);
     if (ev.type === 'pad') sound.pad();
     if (ev.type === 'spin') sound.spin();
     if (ev.type === 'lap') {
@@ -166,6 +187,12 @@ function finishRace(position) {
     store.set('finishedTracks', ui.finishedTracks);
     if (ui.finishedTracks.length >= TRACKS.length && !race.achievements.includes('all-tracks')) {
       race.achievements.push('all-tracks');
+    }
+  }
+  if (ui.cup && race.results) {
+    recordCupRace(ui.cup, race.results);
+    if (ui.cup.champion === player.def.id && !race.achievements.includes('cup-champion')) {
+      race.achievements.push('cup-champion');
     }
   }
   ui.newAchievements = race.achievements.filter((id) => !ui.achievements.includes(id));
@@ -265,15 +292,25 @@ function drawMenu(time) {
     menuButtons.push({ x, y, w: 204, h: 48, action: () => { ui.difficulty = id; } });
   });
   ctx.fillStyle = '#16a34a';
-  roundRect(VIEW_W / 2 - 190, 612, 380, 62, 31); ctx.fill();
+  roundRect(VIEW_W / 2 - 392, 612, 372, 62, 31); ctx.fill();
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4; ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 31px system-ui, sans-serif';
-  ctx.fillText('🏁 START RACE', VIEW_W / 2, 654);
+  ctx.font = '900 30px system-ui, sans-serif';
+  ctx.fillText('🏁 START RACE', VIEW_W / 2 - 206, 654);
   menuButtons.push({
-    x: VIEW_W / 2 - 190, y: 612, w: 380, h: 62,
-    action: () => startRace(TRACKS[ui.trackIndex].id, ui.difficulty),
+    x: VIEW_W / 2 - 392, y: 612, w: 372, h: 62,
+    action: () => { ui.cup = null; startRace(TRACKS[ui.trackIndex].id, ui.difficulty); },
+  });
+  ctx.fillStyle = '#b45309';
+  roundRect(VIEW_W / 2 + 20, 612, 372, 62, 31); ctx.fill();
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 4; ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('🏆 GRAND PRIX CUP', VIEW_W / 2 + 206, 654);
+  menuButtons.push({
+    x: VIEW_W / 2 + 20, y: 612, w: 372, h: 62,
+    action: () => startCup(),
   });
   ctx.fillStyle = '#78350f';
   ctx.font = '700 17px system-ui, sans-serif';
@@ -316,6 +353,7 @@ function drawResults(time) {
   ctx.fillStyle = '#a5f3fc';
   ctx.fillText(`${race.track.def.name} · ${formatTime(race.time)} · best lap ${formatTime(player.bestLap)}`, VIEW_W / 2, 170);
   const sorted = [...race.karts].sort((a, b) => a.position - b.position);
+  const cupPts = ui.cup ? Object.fromEntries(cupStandings(ui.cup).map((r) => [r.id, r.points])) : null;
   sorted.forEach((kart, i) => {
     const y = 212 + i * 62;
     ctx.fillStyle = kart.isPlayer ? 'rgba(250,204,21,0.92)' : 'rgba(255,255,255,0.92)';
@@ -325,9 +363,24 @@ function drawResults(time) {
     ctx.textAlign = 'left';
     ctx.fillText(`${kart.position}. ${kart.def.name}${kart.isPlayer ? ' (you)' : ''}`, VIEW_W / 2 - 300, y + 36);
     ctx.textAlign = 'right';
-    ctx.fillText(kart.finishTime ? formatTime(kart.finishTime) : '—', VIEW_W / 2 + 300, y + 36);
+    ctx.fillText(
+      cupPts ? `${kart.finishTime ? formatTime(kart.finishTime) : '—'} · 🏆 ${cupPts[kart.def.id]} pts`
+        : (kart.finishTime ? formatTime(kart.finishTime) : '—'),
+      VIEW_W / 2 + 300, y + 36,
+    );
     ctx.textAlign = 'center';
   });
+  if (ui.cup) {
+    const standings = cupStandings(ui.cup);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '900 26px system-ui, sans-serif';
+    ctx.fillText(
+      ui.cup.champion
+        ? `🏆 GRAND PRIX CHAMPION: ${standings[0].name.toUpperCase()} — ${standings[0].points} PTS`
+        : `🏆 CUP STANDINGS AFTER RACE ${ui.cup.raceIndex}/3 — LEADER: ${standings[0].name} (${standings[0].points} pts)`,
+      VIEW_W / 2, 196,
+    );
+  }
   if (ui.newAchievements.length) {
     ctx.fillStyle = '#fde68a';
     ctx.font = '900 24px system-ui, sans-serif';
@@ -339,7 +392,12 @@ function drawResults(time) {
   }
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 22px system-ui, sans-serif';
-  ctx.fillText('ENTER / CLICK — back to the menu', VIEW_W / 2, 662);
+  ctx.fillText(
+    ui.cup && ui.cup.raceIndex < CUP_TRACKS.length
+      ? `ENTER / CLICK — cup race ${ui.cup.raceIndex + 1}/3 next`
+      : 'ENTER / CLICK — back to the menu',
+    VIEW_W / 2, 662,
+  );
 }
 
 // ------------------------------------------------- screenshot staging
@@ -358,87 +416,119 @@ function stageShot(name) {
   if (name === 'grid') {
     race.phase = 'countdown';
     race.countdown = 2.45; // shows "2" under the arch, full grid ahead
+    race.cup = { raceIndex: 0, points: { butter: 0 }, results: [], champion: null };
     updatePositions(race);
     return;
   }
   race.phase = 'racing';
   race.countdown = 0;
   if (name === 'hero') {
+    // Mid-bend on the Countertop: road swinging right, rivals close
+    // enough to read, slipstream pocket charging behind the taco,
+    // drift combo x3, item-cube row and a bacon pad up the road.
     race.time = 47.3;
+    race.cup = { raceIndex: 1, points: { butter: 8 }, results: [], champion: null };
     player.lap = 2;
-    player.s = L - 46;
+    player.s = 274;
     player.d = -1.8;
-    player.speed = 44;
+    player.speed = 45;
     player.drifting = true;
     player.driftDir = 1;
     player.driftCharge = 2.3;
     player.driftTier = 3;
+    player.combo = 3;
+    player.comboTimer = 5.2;
+    player.slipCharge = 0.72;
     player.item = 'pepper';
-    const ahead = [[11, 1.9, 0], [24, -2.6, 0.9], [-13, 3.1, 0], [-29, -3, 0], [-50, 0.5, 0]];
+    const ahead = [[8, -1.2, 0], [18, 2.6, 0], [29, -3.1, 0.9], [-17, 3.4, 0], [-30, -3.4, 0]];
     rivals.forEach((kart, i) => {
       const [ds, d, spin] = ahead[i];
-      kart.lap = ds > 0 && player.s + ds >= L ? 3 : 2;
+      kart.lap = 2;
       kart.s = ((player.s + ds) % L + L) % L;
       kart.d = d;
-      kart.speed = 41 - i;
+      kart.speed = 42 - i;
       kart.spinTime = spin;
-      kart.yaw = spin ? 0.7 : 0.1;
+      kart.yaw = spin ? 0.7 : 0.12;
+      kart.drifting = i === 0;
+      kart.driftDir = 1;
+      kart.driftTier = i === 0 ? 2 : 0;
     });
-    race.hazards.push({ s: (player.s + 21) % L, d: -2.2, lap: 2, life: 12, owner: 'butter' });
-    const cube = race.pickups[0];
-    cube.s = (player.s + 17) % L;
-    cube.d = 2.6;
-    cube.active = true;
+    race.hazards.push({ s: (player.s + 23) % L, d: 0.8, lap: 2, life: 12, owner: 'butter' });
+    [-3.6, 0, 3.6].forEach((d, i) => {
+      const cube = race.pickups[i];
+      cube.s = (player.s + 38) % L;
+      cube.d = d;
+      cube.active = true;
+    });
+    race.pads[0].s = (player.s + 24) % L;
+    race.pads[0].d = -1;
   } else if (name === 'neon') {
+    // Hairpin approach under the neon: amber drift, combo x2,
+    // homing pepper in flight, rivals stacked through the bend.
     race.time = 71.8;
+    race.cup = { raceIndex: 1, points: { butter: 14 }, results: [], champion: null };
     player.lap = 2;
-    player.s = L * 0.42;
-    player.d = 2.2;
-    player.speed = 42;
+    player.s = 540;
+    player.d = 2.1;
+    player.speed = 43;
     player.drifting = true;
     player.driftDir = -1;
     player.driftCharge = 1.45;
     player.driftTier = 2;
+    player.combo = 2;
+    player.comboTimer = 4.4;
+    player.slipCharge = 0.45;
     player.item = 'jet';
     rivals.forEach((kart, i) => {
-      const ds = [15, 33, -16, -34, -58][i];
+      const ds = [9, 19, 30, -18, -32][i];
       kart.lap = 2;
       kart.s = ((player.s + ds) % L + L) % L;
-      kart.d = [-1.5, 2.8, -3, 1.8, -0.6][i];
-      kart.speed = 40 - i;
+      kart.d = [1.6, -2.2, 2.9, -3.1, 1.9][i];
+      kart.speed = 41 - i;
+      kart.yaw = -0.15;
     });
     race.projectiles.push({
-      s: player.s + 9, d: 0.4, lap: 2, speed: 80,
+      s: player.s + 6.5, d: 1.9, lap: 2, speed: 80,
       target: rivals[0], owner: player, life: 3,
     });
-    const cube = race.pickups[1];
-    cube.s = player.s + 26;
-    cube.d = -3.2;
-    cube.active = true;
+    [-3.6, 0, 3.6].forEach((d, i) => {
+      const cube = race.pickups[i];
+      cube.s = (player.s + 38) % L;
+      cube.d = d;
+      cube.active = true;
+    });
+    race.pads[0].s = (player.s + 24) % L;
+    race.pads[0].d = 2.4;
   } else if (name === 'freezer') {
     race.time = 96.4;
+    race.cup = { raceIndex: 2, points: { butter: 16 }, results: [], champion: null };
     player.lap = 3;
     player.s = L - 30;
     player.d = 0.6;
-    player.speed = 57;
+    player.speed = 58;
     player.boostTime = 1.6;
     player.boostPower = 27;
+    player.combo = 4;
+    player.comboTimer = 5.8;
+    player.slipFlash = 0.8;
     player.item = 'shield';
     player.shieldTime = 5;
     race.message = '🏁 FINISH AHEAD!';
     race.messageTime = 2;
     rivals.forEach((kart, i) => {
-      const ds = [-13, -27, -45, -66, -90][i];
+      const ds = [-11, -22, -36, -54, -76][i];
       kart.lap = 3;
       kart.s = ((player.s + ds) % L + L) % L;
       kart.d = [-2.6, 3, -1.2, 2.2, -3.4][i];
-      kart.speed = 43 - i * 1.5;
+      kart.speed = 44 - i * 1.5;
       kart.boostTime = i === 0 ? 1 : 0;
     });
-    const cube = race.pickups[2];
-    cube.s = (player.s + 18) % L;
-    cube.d = -3;
-    cube.active = true;
+    [-3.6, 0, 3.6].forEach((d, i) => {
+      const cube = race.pickups[i];
+      cube.s = (player.s + 16) % L;
+      cube.d = d;
+      cube.active = true;
+    });
   }
   updatePositions(race);
   void progressOf;
